@@ -20,13 +20,10 @@ the first new qmd command: opening a store can migrate its schema. Refresh with
 the qmd-maintenance workflow after installation. Keep the existing model store;
 the runtime and model weights have separate lifecycles.
 
-The [2.8.3 release](https://github.com/tobi/qmd/releases/tag/v2.8.3) improves exact
-document-path handling, concurrent indexing, and collection filtering. Its
-symlink containment rules stop indexing files that escape a collection. Review
-upstream trust prompts for external collections or custom models instead of
-setting broad trust environment variables. See the
-[versioned changelog](https://github.com/tobi/qmd/blob/v2.8.3/CHANGELOG.md) for
-migration details.
+Symlink containment rules exclude files outside a collection. Review upstream
+trust prompts for external collections or custom models instead of setting
+broad trust environment variables. Consult the changelog for the pinned qmd
+version before upgrading.
 
 Run the isolated regression suite without opening the live index:
 

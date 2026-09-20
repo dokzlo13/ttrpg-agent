@@ -12,10 +12,6 @@ This project is a set of capabilities that three harnesses (pi, Claude Code,
 Codex) each discover differently. This skill is how that stays true over time
 instead of drifting back into one harness's dialect.
 
-When revising skills or prompts, use
-[instruction maintenance](references/instruction-maintenance.md) for the review
-criteria and current official guidance. Ordinary tool fixes do not need it.
-
 ## Scope boundary — read this first
 
 **In scope:** `.agents/**`, `.pi/**`, `.claude/**`, `.codex/**`, `.mcp.json`, `AGENTS.md`,
