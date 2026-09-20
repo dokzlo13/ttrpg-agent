@@ -106,6 +106,11 @@ https.request = function patchedRequest(input, ...args) {
   const isJoinPost = options && typeof options === "object" && !(options instanceof URL)
     && options.hostname === endpoint.hostname && Number(options.port || 443) === endpointPort
     && options.path === "/join" && String(options.method).toUpperCase() === "POST";
+  // Foundry 14.368 validates POST origins before authentication. Native Node
+  // clients do not send browser fetch metadata, so supply the configured origin
+  // for the normal authenticated join request. Preserve any explicit Origin;
+  // never add this header to requests for another endpoint or route.
+  if (isJoinPost && !request.hasHeader("Origin")) request.setHeader("Origin", endpoint.origin);
   return isJoinPost ? patchJoinPayload(request) : request;
 };
 

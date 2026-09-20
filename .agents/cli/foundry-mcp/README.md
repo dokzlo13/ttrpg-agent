@@ -101,6 +101,9 @@ read and edit game documents, but cannot administer users or world settings.
 The launcher constructs one internal HTTPS endpoint from the resolved host and
 port. The preload changes TLS/port handling only for that endpoint; other HTTPS
 requests in the process retain normal certificate verification.
+For that endpoint's login request, it also supplies Foundry v14's `userId`
+field and the matching `Origin` header required by Foundry 14.368. Other
+destinations and routes retain their original headers and payloads.
 
 ## Install and test
 
