@@ -5,7 +5,9 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 from click.testing import CliRunner
+from openai import AsyncOpenAI
 
 from book_ingest.__main__ import cli
 from book_ingest.notes import read_chapter, tags_for_value, yaml_frontmatter
@@ -91,6 +93,58 @@ class _FakeTagClient:
                 message = type("Message", (), {"content": '{"tags": []}'})()
                 choice = type("Choice", (), {"message": message})()
                 return type("Response", (), {"choices": [choice]})()
+
+
+def test_followons_preserve_reasoning_setting_with_installed_sdk(tmp_path):
+    """Verify the SDK 1.x extension on the wire, using synthetic input only."""
+    path = tmp_path / "chapter.md"
+    body = "# Test Chapter\n\nSynthetic chapter text.\n"
+    path.write_text(
+        yaml_frontmatter({"section": "Test Chapter", "body_hash": "sha256:test"}) + body,
+        encoding="utf-8",
+    )
+    original_body = read_chapter(path)[1]
+    requests = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        requests.append(payload)
+        content = '{"tags": []}' if payload.get("response_format") else "Synthetic summary."
+        return httpx.Response(
+            200,
+            json={
+                "id": "test-completion",
+                "object": "chat.completion",
+                "created": 0,
+                "model": payload["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": content},
+                    }
+                ],
+            },
+        )
+
+    async def followons():
+        async with AsyncOpenAI(
+            api_key="synthetic-test-key",
+            base_url="https://example.invalid/v1",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)),
+            max_retries=0,
+        ) as client:
+            sem = asyncio.Semaphore(1)
+            summary = await _summarize_one(client, sem, "test-model", path, False)
+            tags = await _tag_one(client, sem, "test-model", path, False)
+            return summary, tags
+
+    summary, tags = asyncio.run(followons())
+    assert summary["status"] == tags["status"] == "ok"
+    assert len(requests) == 2
+    assert all(payload["reasoning_effort"] == "none" for payload in requests)
+    assert all("extra_body" not in payload for payload in requests)
+    assert read_chapter(path)[1] == original_body
 
 
 def test_tag_one_keeps_empty_when_llm_returns_no_tags(tmp_path):

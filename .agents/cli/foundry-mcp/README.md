@@ -30,6 +30,18 @@ durable state and is never a cleanup target.
 No Foundry-side module is required. The installer removes build-only
 dependencies after compilation.
 
+The source checkout and its lockfile remain unmodified. Installation applies a
+tested `ws@8.21.3` runtime override to fix vulnerabilities in the upstream lock's
+8.18.x release. SDK 0.6.1 remains pinned upstream: SDK 1.30 fails its TypeScript
+server contract. The SDK's outstanding DNS-rebinding advisory concerns an HTTP
+server transport; this launcher exposes only stdio. Do not add an HTTP transport
+without migrating the SDK first.
+
+The compatibility preload also suppresses raw world packets, mutation payloads,
+and session identifiers in upstream stderr while retaining lifecycle and error
+messages. `WEBSOCKETS_DIRECTORY`, if explicitly configured outside this launcher,
+still enables upstream's separate raw packet log.
+
 ## Configuration
 
 Put secrets and local connection settings in the gitignored project `.env`:
@@ -67,8 +79,11 @@ exact username to the current world's internal user ID each time the MCP server
 starts.
 
 The Foundry user must already exist. The launcher does not create users or
-change their roles/passwords. Use a dedicated Gamemaster user when Pi needs all
-read/write tools; use a less privileged user when only limited access is wanted.
+change their roles/passwords. Use a dedicated **Assistant GM (role 3)** account.
+A role-4 MCP account can win Foundry's active-GM election and receive socketlib
+automation requests that its headless client cannot answer. Keep the real GM at
+role 4, and disconnect MCP when the maintenance task finishes. Assistant GM can
+read and edit game documents, but cannot administer users or world settings.
 
 ## Lifecycle
 

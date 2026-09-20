@@ -7,7 +7,7 @@ requires-python = ">=3.13"
 dependencies = [
     "click>=8.1",
     "craig-stt-dataset",
-    "openai>=1.109,<2",
+    "openai>=3.16.2,<4",
     "pymorphy3>=2.0",
     "pymorphy3-dicts-ru>=2.4",
     "python-dotenv>=1.0,<2",

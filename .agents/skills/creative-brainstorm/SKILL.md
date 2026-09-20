@@ -1,11 +1,15 @@
 ---
 name: creative-brainstorm
-description: Generate and curate several structurally distinct possibilities for open-ended creative design tasks, including plot developments, complications, encounters, mysteries, NPC motives, factions, locations, magic items, monsters, abilities, names, and alternative design approaches.
+description: Generate and curate structurally distinct alternatives for open-ended creative design. Use when several viable directions would help; not for source lookup or implementation.
 ---
 
 # Creative brainstorm
 
-This workflow is an isolated **idea generator and curator**, not a general worker. It cannot retrieve facts, inspect the repository or vault, operate Foundry, browse, edit, write, or execute commands. Do not enable those capabilities for its internal agents.
+This workflow is an isolated **idea generator and curator**, not a general worker.
+Its internal stages use only the supplied brief: no fact retrieval, repository or
+vault inspection, Foundry operations, browsing, file writes, or commands. Disable
+tools where the runner supports that restriction; otherwise explicitly forbid
+tool use in each stage's instructions.
 
 ## Main-agent responsibility
 
@@ -55,15 +59,22 @@ personas and schema are baked in; do not restate them.
 
 ### Codex
 
-No parallel runner and no chain support. Do it inline, and keep the isolation
-that makes the technique work:
+Read `.agents/chains/creative-brainstorm/spec.json` for the lens briefs, personas,
+candidate fields, and curation contract. The project does not provide a Codex
+chain runner; native collaboration tools may still be available in the session.
 
-1. Read the four lens briefs from `.agents/chains/creative-brainstorm/spec.json`.
-2. Work each lens **one at a time**, without looking at what the other lenses
-   produced — the value comes from their independence, not their volume.
-   Produce 2–3 candidates per lens, in the spec's candidate shape.
-3. Then switch to the curator persona from the same spec and curate over the
-   pooled, anonymized candidates.
+When available, delegate one independent lens per task with a fresh context
+(`fork_turns: "none"` when supported), the self-contained brief, the ideator
+persona, and the candidate contract. Explicitly forbid tool use and omit other
+lenses' results. Respect the exposed concurrency limit; the main agent may work
+one remaining lens locally while others run. These are internal stages of this
+workflow, not separately invocable project personas.
+
+When delegation is unavailable, work the four lenses inline as separate passes.
+An inline pass cannot guarantee context isolation; do not claim that it does.
+Produce the spec's 2–3 candidates per lens. Once every lens is complete, apply
+the curator persona and contract to the pooled, anonymized candidates. Return
+the shortlist without an automatic refinement loop.
 
 Whatever the harness, the caller must supply a self-contained brief: the chain
 looks nothing up.

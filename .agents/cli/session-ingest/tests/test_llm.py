@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 
+import httpx2
 import pytest
+from openai import OpenAI
 
 from session_ingest import llm
 from session_ingest.llm import (
@@ -61,6 +63,72 @@ def test_client_for_refuses_to_be_built_without_a_key() -> None:
     with pytest.raises(LlmError) as excinfo:
         llm.client_for(make_config(api_key=None))
     assert excinfo.value.code == "missing_api_key"
+
+
+def test_client_for_constructs_default_sdk_transport_with_custom_endpoint(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://example.invalid/v1")
+    with llm.client_for(make_config(api_key="synthetic-test-key")) as client:
+        assert str(client.base_url) == "https://example.invalid/v1/"
+        assert client.api_key == "synthetic-test-key"
+
+
+def test_structured_call_preserves_wire_contract_with_installed_sdk() -> None:
+    """Exercise SDK serialization, parsed responses and repair without network."""
+    requests: list[dict] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/chat/completions"
+        payload = json.loads(request.content)
+        requests.append(payload)
+        answer = BAD if len(requests) == 1 else GOOD
+        return httpx2.Response(
+            200,
+            json={
+                "id": "test-completion",
+                "object": "chat.completion",
+                "created": 0,
+                "model": payload["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": json.dumps(answer)},
+                    }
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+            },
+        )
+
+    config = make_config()
+    with OpenAI(
+        api_key="synthetic-test-key",
+        base_url="https://example.invalid/v1",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(respond)),
+        max_retries=0,
+    ) as client:
+        result = structured_call(
+            config=config,
+            prompt_version="test/1",
+            system_prompt="Return the supplied schema.",
+            user_content="Synthetic input.",
+            schema=SIMPLE_SCHEMA,
+            client=client,
+        )
+
+    assert result.data == GOOD
+    assert result.attempts == 2
+    assert result.usage.total_tokens == 30
+    assert requests[0]["model"] == config.openai_model
+    assert requests[0]["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "result", "strict": True, "schema": SIMPLE_SCHEMA},
+    }
+    assert [message["role"] for message in requests[1]["messages"]] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]
 
 
 # ----------------------------------------------------------------- prompts

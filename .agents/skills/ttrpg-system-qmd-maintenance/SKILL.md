@@ -13,7 +13,7 @@ or the user asks to "reindex", "refresh qmd", "rebuild search", or "fix the data
 
 ## Project qmd shape
 
-The environment contract `.agents/env.sh` makes qmd project-local and registers three
+The environment contract `.agents/env.sh` makes qmd project-local and registers four
 non-overlapping collections:
 
 | Collection | Source |
@@ -21,6 +21,12 @@ non-overlapping collections:
 | `notes` | `vault/notes/` active authored campaign notes and prep |
 | `books` | `vault/library/books/` generated book-ingest output |
 | `archive` | `imports/source-vault/` optional legacy notes, excluded from default queries |
+| `transcripts` | `vault/transcripts/` rendered table speech, excluded from default queries |
+
+The locked runtime lives in `.agents/cli/qmd/`; install it with
+`.agents/cli/qmd/install.sh`. The launcher prefers it over a global fallback.
+Before a runtime upgrade, take a consistent SQLite backup and copy the collection
+configuration: opening the index with a new qmd can migrate its schema.
 
 There is no generated qmd vault mirror. Everything lives under the single
 project-local cache root, and the distinction that matters is **sub-path, not
@@ -74,6 +80,7 @@ After structural changes or suspected duplication:
 .agents/bin/qmd collection show notes
 .agents/bin/qmd collection show books
 .agents/bin/qmd collection show archive
+.agents/bin/qmd collection show transcripts
 .agents/bin/qmd ls notes | head
 .agents/bin/qmd ls books | head
 .agents/bin/qmd ls archive | head
@@ -84,8 +91,15 @@ Expected:
 - `notes` path is `.../vault/notes`.
 - `books` path is `.../vault/library/books`.
 - `archive` path is `.../imports/source-vault` and is marked `[excluded]` in `.agents/bin/qmd collection list`.
+- `transcripts` path is `.../vault/transcripts` and is also marked `[excluded]`.
 - `.agents/bin/qmd ls notes` should not show `vault/library/books/...` files.
 - `.agents/bin/qmd ls books` should show ingested book chunks when books have been ingested.
+
+For a requested embedding rebuild, `.agents/bin/qmd embed -f` rebuilds vectors
+without changing source documents or deleting model files. Verify completion,
+`.agents/bin/qmd doctor`, and a scoped semantic query; exit status alone is not a
+coverage check. The status "Updated" timestamp reflects source-file modification
+times, so unchanged files can display an old date after a successful refresh.
 
 ## Full rebuild
 

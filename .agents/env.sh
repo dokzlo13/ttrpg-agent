@@ -307,20 +307,26 @@ EOF
   printf '%s\n' "$found"
 }
 
-TTRPG_QMD_BIN="$(_ttrpg_resolve_real_bin qmd || true)"
+# Prefer the project's exact npm lock. Existing global installs remain a
+# fallback until the isolated runtime is installed; never install globally.
+if [ -x "$TTRPG_CLI_DIR/qmd/node_modules/.bin/qmd" ]; then
+  TTRPG_QMD_BIN="$TTRPG_CLI_DIR/qmd/node_modules/.bin/qmd"
+else
+  TTRPG_QMD_BIN="$(_ttrpg_resolve_real_bin qmd || true)"
+fi
 export TTRPG_QMD_BIN
 
 _ttrpg_qmd_exec() {
   if [ -z "${TTRPG_QMD_BIN:-}" ]; then
-    printf 'qmd: not found on PATH (excluding %s). Install qmd, or add the real binary to PATH.\n' \
-      "$TTRPG_BIN_DIR" >&2
+    printf 'qmd: project runtime is missing and no external binary is on PATH. Run: %s/.agents/cli/qmd/install.sh\n' \
+      "$TTRPG_ROOT" >&2
     return 127
   fi
   "$TTRPG_QMD_BIN" "$@"
 }
 
 _ttrpg_qmd_collection_path() {
-  _ttrpg_qmd_exec collection show "$1" 2>/dev/null | awk '/Path:/ {print $2; exit}' || true
+  _ttrpg_qmd_exec collection show "$1" 2>/dev/null | awk '/^[[:space:]]*Path:/ {sub(/^[[:space:]]*Path:[[:space:]]*/, ""); print; exit}' || true
 }
 
 _ttrpg_qmd_collection_exists() {
@@ -404,6 +410,16 @@ _ttrpg_qmd_cpu_forced() {
 
 _qmd_run() {
   local cmd="${1:-}"
+  # Fail once with an actionable message before collection provisioning would
+  # hide the same missing-runtime error in a dozen subprocesses.
+  if [ -z "${TTRPG_QMD_BIN:-}" ]; then
+    _ttrpg_qmd_exec "$@"
+    return $?
+  fi
+  if [ "$TTRPG_QMD_BIN" != "$TTRPG_CLI_DIR/qmd/node_modules/.bin/qmd" ]; then
+    printf 'qmd: using external fallback %s; install the locked project runtime with %s/.agents/cli/qmd/install.sh\n' \
+      "$TTRPG_QMD_BIN" "$TTRPG_ROOT" >&2
+  fi
   # Provisioning spawns ~12 qmd processes (~2-4 s of Node startup). Running it
   # on every call made it the dominant cost of every search. The config file is
   # the marker that it has already been done; force a re-run with
@@ -436,7 +452,7 @@ qmd() {
           QMD_LLAMA_GPU=false NODE_LLAMA_CPP_GPU=false _qmd_run "$@"
           return $?
         fi
-        return 0
+        return "$rc"
       fi
       ;;
   esac

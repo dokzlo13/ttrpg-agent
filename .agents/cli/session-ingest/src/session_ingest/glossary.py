@@ -207,9 +207,7 @@ def _fallback_slug(canonical: str, taken: set[str]) -> str:
     return slug
 
 
-def _enclosing_form(
-    folded: str, enumerated: Sequence[tuple[str, str]]
-) -> tuple[str, str] | None:
+def _enclosing_form(folded: str, enumerated: Sequence[tuple[str, str]]) -> tuple[str, str] | None:
     """The first ``(term_id, form)`` that strictly contains ``folded``, if any.
 
     Length is not a sufficient test on its own. ``Истр`` is four characters — long
@@ -248,9 +246,9 @@ def _lexicon_wide_index(
     for proposal in proposals:
         if proposal.existing:
             continue
-        for form in (proposal.canonical, proposal.display_ru):
-            if form:
-                canonical_owner.setdefault(form.strip().casefold(), proposal.term_id)
+        for proposed_form in (proposal.canonical, proposal.display_ru):
+            if proposed_form:
+                canonical_owner.setdefault(proposed_form.strip().casefold(), proposal.term_id)
     return canonical_owner, variant_owner
 
 
@@ -858,9 +856,10 @@ def run(
                 f"if the model was right"
             )
     if merge.deferred:
-        named = ", ".join(
-            repr(row["term_id"]) for row in merge.deferred if row.get("term_id")
-        ) or "see `deferred` in the JSON envelope"
+        named = (
+            ", ".join(repr(row["term_id"]) for row in merge.deferred if row.get("term_id"))
+            or "see `deferred` in the JSON envelope"
+        )
         warnings.append(
             f"{len(merge.deferred)} term(s) could not be merged without reformatting "
             f"{roots.lexicon_file.name}; they were left for the owner: {named}"

@@ -12,15 +12,18 @@ capability that your harness has not actually given you.
 
 ## Non-negotiables
 
-- **Do the work.** Ask only when placement, scope, or destructive action would
-  materially change meaning.
+- **Do the work.** Carry the authorized task through implementation and relevant
+  checks. Ask only when a missing decision materially changes placement, scope,
+  or a destructive action; keep progressing on independent authorized work.
 - **Local sources beat memory.** For rules facts, book references, and campaign
   details, search local data first.
 - **Do not edit imports.** `imports/source-vault/`, `imports/books/`, and
   `.cache/vendor/5etools/` are read-only.
 - **Do not hand-edit ingested books.** Use `book-ingest` /
   `ttrpg-import-book-pdf` for `vault/library/books/` changes.
-- **Do not commit.** The user reviews all repo and data changes before commit.
+- **Commit only when authorized.** By default, leave changes for user review.
+  An explicit instruction to commit authorizes that task's repo changes after
+  checks pass; it does not authorize committing user data or unrelated changes.
 - **Use the project's tool entrypoints.** Every tool has a hermetic launcher at
   `.agents/bin/<tool>`; use it rather than a bare `qmd`, `marker_single`, or a
   raw `uv run`. A bare invocation runs outside the environment contract and
@@ -34,7 +37,14 @@ capability that your harness has not actually given you.
 - **No backward-compatibility shims for generated ingests.** Book-ingest output
   may be regenerated; do not preserve readers/writers for obsolete ingested-book
   layouts or old generated frontmatter fields.
-- USER COMMAND ALWAYS HAS HIGHEST PRIORITY. If user ask you to commit, do something unexpected etc - ask for approval and proceed after explicit approval.
+- **Authorization persists.** Honor the user's explicit instructions over local
+  workflow defaults without asking again for the same scope. Destructive cleanup
+  still requires the exact scope, dry-run inventory, and confirmation below.
+- **Keep progress visible.** During sustained work, briefly report findings and
+  the next step. The final reply should stand alone: changes, evidence, and any
+  remaining blocker or unverified behavior. A planned check is not a passed check.
+- **Batch independent lookups.** Group independent reads and searches when the
+  tools support it; inspect every result before dependent work or ordered writes.
 
 ## Core navigation first
 
@@ -98,6 +108,10 @@ Skills are progressive reference material. If a task matches a skill, read that
 order in mind:
 
 > navigation/source → rules/search/import → conversion/format → campaign design → vault placement → rich output/canvas → index/cleanup
+
+Load only the relevant skills and supporting references, once per task unless
+they change. The required navigation and source checks still apply; the routing
+tables are not a checklist to load every workflow.
 
 ### 0. Workspace navigation and source boundaries
 
@@ -311,8 +325,11 @@ confirmation before deletion.
 
 ## Subagents and prompt shortcuts
 
-Use subagents when context/log volume would balloon or independent creative
-exploration materially improves the result.
+Use subagents when the session exposes delegation tools and a bounded,
+independent task would contain large context/log output or materially improve
+the result. Give each a clear scope, relevant evidence, and non-overlapping file
+ownership. Continue useful local work while they run, then inspect and integrate
+their results. Otherwise work inline; tool availability is a session fact.
 
 **Available on every harness:**
 
@@ -320,16 +337,17 @@ exploration materially improves the result.
   `creative-brainstorm`. Under pi this is the saved chain; under Claude Code it
   is `.claude/workflows/creative-brainstorm.js`. Its ideator and curator agents
   are internal stages — do not invoke them directly. Both are generated from
-  `.agents/chains/creative-brainstorm/spec.json`. Codex has no parallel runner:
-  do the four lenses inline, one at a time, keeping them genuinely independent.
+  `.agents/chains/creative-brainstorm/spec.json`. Under Codex, follow the skill's
+  native-collaboration path when exposed, or its inline fallback.
 
 **pi only** — `statblock-converter` and `researcher` are pi subagent definitions
-in `.pi/agents/` and deliberately have no Claude or Codex equivalent:
+in `.pi/agents/`; those named definitions are not installed in Claude or Codex:
 
 - One non-5e statblock conversion → `statblock-converter`.
 - Broad fact-finding across books/notes/archive/web → `researcher`.
 
-On Claude Code or Codex, do that work inline instead — read
+On Claude Code or Codex, use the relevant skills inline or in an available,
+appropriately scoped native subagent — read
 `ttrpg-rules-osr-to-5e` for the conversion, or `ttrpg-library-search` plus
 `ttrpg-research-web` for fact-finding. The routing is a convenience, never a
 prerequisite; nothing downstream depends on a subagent having run.
@@ -412,7 +430,7 @@ are generated adapters.
 | Slash prompts | `.pi/prompts/` | `.claude/commands/` | **none** — read `.agents/prompts/<name>.md` |
 | MCP | `.mcp.json` + `.pi/mcp.json` | `.mcp.json` + `enabledMcpjsonServers` | generated `.codex/config.toml` |
 | Bare `qmd …` works | yes | yes | **no** — shell functions do not cross |
-| Parallel subagents | chain runner | `.claude/workflows/*.js` | no |
+| Parallel subagents | chain runner | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
 
 Two rules follow from this and apply everywhere:
 
@@ -421,8 +439,9 @@ Two rules follow from this and apply everywhere:
    configuration. A bare `qmd`/`marker_single` may happen to work under pi and
    Claude, but it is outside the contract and will scatter multi-gigabyte model
    caches into `~/.cache/`. Under Codex it simply fails.
-2. **Never assume a harness feature is present.** If something you want exists
-   only under pi, say so and do the work inline rather than silently skipping it.
+2. **Check actual capabilities.** Use the tools exposed in this session. A missing
+   project chain runner does not imply missing native delegation; when neither
+   is available, complete the workflow inline and describe material limitations.
 
 ## pi-only capabilities
 

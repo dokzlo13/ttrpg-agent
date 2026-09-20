@@ -7,6 +7,27 @@
 
 const https = require("node:https");
 
+// Upstream logs whole world-data packets and session cookies to stderr.
+// Keep lifecycle/error diagnostics, but never put those payloads in agent logs.
+const originalConsoleError = console.error.bind(console);
+console.error = (...args) => {
+  const message = args[0];
+  if (typeof message === "string") {
+    if (message.startsWith("[FoundryClient] WebSocket message:")) return;
+    if (message.startsWith("[FoundryClient] Sending ") && message.includes(": ")) {
+      return originalConsoleError(message.slice(0, message.indexOf(": ")) + ": [payload omitted]");
+    }
+    if (message.startsWith("[FoundryClient] Got session ID:")
+      || message.startsWith("[FoundryClient] Game session bound (")) {
+      return originalConsoleError("[FoundryClient] Session established [identifiers omitted]");
+    }
+    if (message.startsWith("[FoundryClient] Connecting to WebSocket (")) {
+      return originalConsoleError("[FoundryClient] Connecting to WebSocket [session URL omitted]");
+    }
+  }
+  return originalConsoleError(...args);
+};
+
 const endpointValue = process.env.FOUNDRY_MCP_RESOLVED_ENDPOINT;
 if (!endpointValue) {
   throw new Error("FOUNDRY_MCP_RESOLVED_ENDPOINT was not prepared by the launcher");
@@ -83,6 +104,7 @@ https.request = function patchedRequest(input, ...args) {
   const options = rewriteOptions(input);
   const request = originalRequest.call(this, options, ...args);
   const isJoinPost = options && typeof options === "object" && !(options instanceof URL)
+    && options.hostname === endpoint.hostname && Number(options.port || 443) === endpointPort
     && options.path === "/join" && String(options.method).toUpperCase() === "POST";
   return isJoinPost ? patchJoinPayload(request) : request;
 };

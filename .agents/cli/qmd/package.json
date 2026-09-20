@@ -1,0 +1,12 @@
+{
+  "name": "ttrpg-qmd-runtime",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Isolated, locked qmd runtime for the ttrpg-agent environment contract",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@tobilu/qmd": "2.8.3"
+  }
+}

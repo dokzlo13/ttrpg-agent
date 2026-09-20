@@ -98,7 +98,7 @@ plus vendored checkouts that must survive an index reset — which is why
 | Git | clone/fork this repo, vendored checkouts, package git sources | <https://git-scm.com/install> |
 | Node.js + npm | the harness tooling, qmd, JS tools | Node 22+ for qmd (pi itself needs 20.6+); current working machine uses Node 24. Official download or nvm: <https://nodejs.org/en/download> |
 | **one** agent harness | see [Harness support](#harness-support) | pi: `npm install -g @earendil-works/pi-coding-agent` · Claude Code: <https://claude.com/claude-code> · Codex: <https://developers.openai.com/codex/cli> |
-| qmd | local BM25/vector/hybrid Markdown search | `npm install -g @tobilu/qmd` per qmd npm/GitHub |
+| qmd | local BM25/vector/hybrid Markdown search | Locked project runtime: `.agents/cli/qmd/install.sh` after cloning; no global install required. |
 | uv | Python tool/project runner and interpreter manager | `curl -LsSf https://astral.sh/uv/install.sh \| sh` or `brew install uv`; docs: <https://docs.astral.sh/uv/getting-started/installation>. Prefer `uv run`/`uv tool` over system Python. |
 | ripgrep / `rg` | fast repo/vault search used by agents | `sudo apt install ripgrep`, `brew install ripgrep`, or winget; docs: <https://ripgrep.dev> |
 | fd | fast file discovery used by humans/agents | `sudo apt install fd-find` on Ubuntu (binary is often `fdfind`), `brew install fd`, or winget; upstream: <https://github.com/sharkdp/fd> |
@@ -144,8 +144,7 @@ command -v fd >/dev/null || sudo ln -s "$(command -v fdfind)" /usr/local/bin/fd
 node --version
 npm --version
 
-# 3. qmd, plus ONE harness (pick whichever you use)
-npm install -g @tobilu/qmd
+# 3. ONE harness (pick whichever you use)
 npm install -g @mariozechner/pi-coding-agent    # pi
 # ...or install Claude Code / the Codex CLI instead.
 
@@ -155,6 +154,9 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 # 5. Clone/fork this workspace
 git clone <your-fork-url> ttrpg-agent
 cd ttrpg-agent
+
+# 6. Locked qmd runtime (native backends; models download on first semantic use)
+.agents/cli/qmd/install.sh
 ```
 
 Then let the harness script do the mechanical work. It is the same command under
@@ -300,7 +302,7 @@ gap has a stated workaround.
 | Project hooks | extensions | `.claude/settings.json` | ❌ no project scope (user-scope `~/.codex/hooks.json` exists) |
 | Bare `qmd …` in a tool shell | ✅ | ✅ | ❌ functions don't cross |
 | Tools via `.agents/bin/*` | ✅ | ✅ | ✅ |
-| Parallel multi-agent | chain runner | `.claude/workflows/*.js` | ❌ run lenses inline |
+| Parallel multi-agent | chain runner | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
 | Runtime MCP reconnect | `mcp({...})` | restart session | restart session |
 
 ### Known gaps and what to do about them
@@ -541,13 +543,13 @@ isolated curator. `creative-ideator` and `creative-curator` are internal stages,
 not standalone workflows. It is defined once in
 `.agents/chains/creative-brainstorm/spec.json` — including both agent
 personas — and generated into `.pi/chains/` + `.pi/agents/` for pi and
-`.claude/workflows/creative-brainstorm.js` for Claude Code. Codex has no
-parallel runner: run the four lenses inline, one at a time, keeping them
-genuinely independent.
+`.claude/workflows/creative-brainstorm.js` for Claude Code. Under Codex, follow
+the skill's native-collaboration path when those tools are exposed, or its inline
+fallback. Inline passes cannot guarantee context isolation.
 
-**pi only.** These are pi subagent definitions in `.pi/agents/` with no Claude
-or Codex equivalent; on those harnesses do the work inline using the named skill
-instead. Nothing downstream depends on a subagent having run.
+**pi only.** These named definitions live in `.pi/agents/`. Other harnesses use
+the relevant skill inline or in an available, scoped native subagent. Nothing
+downstream depends on a subagent having run.
 
 - `researcher` — read-only broad search across books, notes, archive, 5etools snippets, and web. Inline: `ttrpg-library-search` + `ttrpg-research-web`.
 - `statblock-converter` — one-monster conversion agent that saves monster notes under `vault/notes/mechanics/monsters/` and emits Foundry importer text. Inline: `ttrpg-rules-osr-to-5e`.

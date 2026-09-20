@@ -151,7 +151,11 @@ class _PackedSegment:
 
     @property
     def title(self) -> str:
-        return self.first_title if self.first_title == self.last_title else f"{self.first_title} – {self.last_title}"
+        return (
+            self.first_title
+            if self.first_title == self.last_title
+            else f"{self.first_title} – {self.last_title}"
+        )
 
     @property
     def pages(self) -> int:
@@ -247,7 +251,9 @@ def _choose_same_page_toc_entry(current: _RawCandidate, new: _RawCandidate) -> _
     return current
 
 
-def _raw_candidates_markdown_toc_links(markdown_text: str) -> tuple[list[_RawCandidate], str | None]:
+def _raw_candidates_markdown_toc_links(
+    markdown_text: str,
+) -> tuple[list[_RawCandidate], str | None]:
     valid_anchor_pages = {int(m.group(1)) for m in _PAGE_SPAN.finditer(markdown_text)}
     tokens = MarkdownIt("commonmark").parse(markdown_text)
 
@@ -408,9 +414,7 @@ def _uniquify_slugs(plans: list[SectionPlan]) -> list[SectionPlan]:
     return out
 
 
-def _clean_candidates(
-    candidates: Iterable[_RawCandidate], book_title: str
-) -> list[_RawCandidate]:
+def _clean_candidates(candidates: Iterable[_RawCandidate], book_title: str) -> list[_RawCandidate]:
     cleaned: list[_RawCandidate] = []
     max_page_seen = -1
     for c in candidates:
@@ -702,21 +706,25 @@ def plan_sections(
                 )
             )
             if plans:
-                return plans, "markdown-toc-links", {
-                    "chosen": "markdown-toc-links",
-                    "attempted": attempted,
-                }
+                return (
+                    plans,
+                    "markdown-toc-links",
+                    {
+                        "chosen": "markdown-toc-links",
+                        "attempted": attempted,
+                    },
+                )
         except Exception as exc:
             attempted.append(
-                _attempt_entry(
-                    "markdown-toc-links", 0, 0, f"error: {type(exc).__name__}: {exc}"
-                )
+                _attempt_entry("markdown-toc-links", 0, 0, f"error: {type(exc).__name__}: {exc}")
             )
 
     try:
         raw = _candidates_from_marker_toc(table_of_contents)
         plans = _pack_candidates(raw, page_count, book_title)
-        attempted.append(_attempt_entry("marker-toc", len(raw), len(plans), None if plans else "empty"))
+        attempted.append(
+            _attempt_entry("marker-toc", len(raw), len(plans), None if plans else "empty")
+        )
         if plans:
             return plans, "marker-toc", {"chosen": "marker-toc", "attempted": attempted}
     except Exception as exc:
@@ -732,10 +740,14 @@ def plan_sections(
                 )
             )
             if plans:
-                return plans, "marker-markdown-headings", {
-                    "chosen": "marker-markdown-headings",
-                    "attempted": attempted,
-                }
+                return (
+                    plans,
+                    "marker-markdown-headings",
+                    {
+                        "chosen": "marker-markdown-headings",
+                        "attempted": attempted,
+                    },
+                )
         except Exception as exc:
             attempted.append(
                 _attempt_entry(

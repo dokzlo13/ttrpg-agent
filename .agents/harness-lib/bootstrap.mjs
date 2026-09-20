@@ -122,7 +122,7 @@ function installTools(root, manifest, report, { apply }) {
   report.section("Tier T — per-tool isolated environments");
   for (const tool of manifest.tool ?? []) {
     if (tool.install === false) {
-      report.row(SKIP, tool.name, "no dependencies of its own");
+      report.row(SKIP, tool.name, "installation deferred or managed by its launcher");
       continue;
     }
     const dir = path.join(root, tool.dir);
@@ -192,7 +192,8 @@ function materializeEnv(root, report, { apply }) {
   report.row(PASS, "QMD_CONFIG_DIR", cfg);
   report.row(PASS, "XDG_CACHE_HOME", xdg);
   report.row(PASS, "TTRPG_5ETOOLS_DIR", fivet);
-  report.row(qmdBin ? PASS : FAIL, "qmd binary", qmdBin || "not on PATH");
+  report.row(qmdBin ? PASS : FAIL, "qmd binary", qmdBin || "project runtime and PATH fallback absent",
+    qmdBin ? "" : ".agents/cli/qmd/install.sh");
 }
 
 // --- Tier L: report, never fetch -------------------------------------------

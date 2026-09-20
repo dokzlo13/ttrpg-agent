@@ -188,11 +188,13 @@ def _next_steps(result: IngestResult, *, api_key_present: bool) -> list[dict[str
                 },
             ]
         )
-    steps.append({
+    steps.append(
+        {
             "id": "qmd_refresh",
             "required": True,
             "command": ".agents/bin/qmd update && .agents/bin/qmd embed",
-        })
+        }
+    )
     return steps
 
 

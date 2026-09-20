@@ -254,7 +254,8 @@ def cmd_classify_system(slug: str, force: bool, json_output: bool) -> None:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": evidence},
             ],
-            reasoning_effort="none",
+            # Marker pins SDK 1.x, whose typed enum predates "none".
+            extra_body={"reasoning_effort": "none"},
             max_completion_tokens=220,
             response_format={"type": "json_object"},
         )

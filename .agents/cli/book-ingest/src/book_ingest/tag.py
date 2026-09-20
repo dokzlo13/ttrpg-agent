@@ -269,7 +269,8 @@ async def _tag_one(
                         {"role": "system", "content": SYSTEM_PROMPT},
                         {"role": "user", "content": evidence},
                     ],
-                    reasoning_effort="none",
+                    # Marker pins SDK 1.x, whose typed enum predates "none".
+                    extra_body={"reasoning_effort": "none"},
                     max_completion_tokens=180,
                     response_format={"type": "json_object"},
                 )

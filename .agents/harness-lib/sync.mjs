@@ -251,7 +251,6 @@ export function genClaudeSettings(root, manifest) {
   const mcpNames = (manifest.mcp ?? []).map((m) => m.name);
   const binNames = [];
   for (const t of manifest.tool ?? []) for (const b of t.bin ?? []) binNames.push(b);
-  binNames.push("qmd", "qmd-cpu");
 
   const settings = {
     _generated: `${BANNER}.agents/manifest.toml`,

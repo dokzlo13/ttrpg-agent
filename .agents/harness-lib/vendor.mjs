@@ -64,23 +64,35 @@ export function vendorSync(root, manifest, name, report) {
   report.section(`vendor sync ${v.name}`);
 
   if (!fs.existsSync(path.join(dir, ".git"))) {
+    if (fs.existsSync(dir) && (!fs.statSync(dir).isDirectory() || fs.readdirSync(dir).length)) {
+      throw new Error(`refusing to replace non-empty vendor destination: ${v.dest}`);
+    }
     report.row("…", v.name, `cloning ${v.repo} → ${v.dest}`);
-    fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     runLoud("git", ["clone", v.repo, dir]);
   }
 
-  runLoud("git", ["-C", dir, "fetch", "--quiet", "origin", v.ref]);
-  runLoud("git", ["-C", dir, "checkout", "--quiet", "--detach", v.ref]);
+  if (git(dir, ["status", "--porcelain"])) {
+    throw new Error(`refusing to update modified vendor checkout: ${v.dest}`);
+  }
+  // An explicit tag fetch may populate only FETCH_HEAD, without creating the
+  // local tag. Fetch tags for status checks, and check out the fetched commit
+  // rather than a possibly missing or stale local ref.
+  runLoud("git", ["-C", dir, "fetch", "--quiet", "--tags", "origin", v.ref]);
+  const fetched = git(dir, ["rev-parse", "FETCH_HEAD^{commit}"]);
+  runLoud("git", ["-C", dir, "checkout", "--quiet", "--detach", fetched]);
   report.row("PASS", v.name, `checked out ${v.ref} (${git(dir, ["rev-parse", "HEAD"]).slice(0, 8)})`);
 
   if (v.build) {
     report.row("…", v.name, `building: ${v.build}`);
     // Run under the env contract so npm's cache stays project-local.
     bash(
-      'set -uo pipefail\nsource "$TTRPG_ROOT/.agents/env.sh"\ncd "$VENDOR_DIR"\n' + v.build,
-      { vars: { TTRPG_ROOT: root, VENDOR_DIR: dir }, inherit: true },
+      'set -uo pipefail\nsource "$TTRPG_ROOT/.agents/env.sh" || exit $?\ncd "$VENDOR_DIR" || exit $?\n' + v.build,
+      { vars: { TTRPG_ROOT: root, VENDOR_DIR: dir, VENDOR_REF: v.ref }, inherit: true },
     );
+    if (git(dir, ["rev-parse", "HEAD"]) !== fetched) {
+      throw new Error(`build changed ${v.name} away from the requested pin ${v.ref}`);
+    }
     report.row("PASS", v.name, "build complete");
   }
 }

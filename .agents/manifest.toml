@@ -43,6 +43,16 @@ low = { pi = "low", claude = "low" }
 # dispatch arm: python -> `uv sync --project`, node -> `npm install --prefix`.
 
 [[tool]]
+name = "qmd"
+runtime = "node"
+dir = ".agents/cli/qmd"
+bin = ["qmd", "qmd-cpu"]
+# Locked runtime includes native CPU/GPU backends. Install explicitly through
+# .agents/cli/qmd/install.sh; do not download it during ordinary bootstrap.
+install = false
+notes = "Pinned @tobilu/qmd runtime; env.sh prefers it over an existing global fallback."
+
+[[tool]]
 name = "book-ingest"
 runtime = "python"
 dir = ".agents/cli/book-ingest"
@@ -134,7 +144,7 @@ codex_default_tools_approval_mode = "writes"
 [[vendor]]
 name = "5etools"
 repo = "https://github.com/5etools-mirror-3/5etools-src.git"
-ref = "v2.28.0"
+ref = "v2.35.1"
 dest = ".cache/vendor/5etools"
 env = "TTRPG_5ETOOLS_DIR"
 size_hint = "~190 MB"
@@ -142,9 +152,9 @@ size_hint = "~190 MB"
 [[vendor]]
 name = "foundry-vtt-mcp"
 repo = "https://github.com/TheStranjer/foundry-vtt-mcp.git"
-ref = "f52ee5bc2329db0dd5007aab55b46ec0a9710d58"
+ref = "66a764fb0837e437e955bf2746ccda307f84d61c"
 dest = ".cache/vendor/foundry-vtt-mcp"
-build = "npm ci && npm run build"
+build = 'FOUNDRY_MCP_REF="$VENDOR_REF" FOUNDRY_MCP_UPSTREAM_DIR="$VENDOR_DIR" "$TTRPG_ROOT/.agents/cli/foundry-mcp/install.sh"'
 env = "FOUNDRY_MCP_UPSTREAM_DIR"
 size_hint = "~200 MB after build"
 
@@ -258,11 +268,6 @@ probe = ["uv", "--version"]
 install_hint = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 [[prereq]]
-name = "qmd"
-probe = ["qmd", "--version"]
-install_hint = "npm install -g @tobil/qmd"
-
-[[prereq]]
 name = "rg"
 probe = ["rg", "--version"]
 install_hint = "apt install ripgrep"
@@ -286,6 +291,12 @@ notes = "Only needed for Foundry MCP WSL host auto-discovery."
 
 # --- Tier L: lazily fetched, never pre-downloaded ---------------------------
 # Reported by bootstrap as "will download on first use", never fetched.
+
+[[lazy]]
+name = "qmd native runtime"
+size = "~860 MB, platform-dependent"
+path = ".agents/cli/qmd/node_modules"
+trigger = "explicit `.agents/cli/qmd/install.sh` (uses the npm lock)"
 
 [[lazy]]
 name = "qmd model GGUFs"

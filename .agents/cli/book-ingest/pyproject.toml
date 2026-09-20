@@ -6,8 +6,10 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "click>=8.1",
+    # Marker 2 changes model ownership/device configuration to Surya servers;
+    # keep the validated 1.x converter until that integration is migrated.
     "marker-pdf>=1.10.2,<2",
-    "markdown-it-py>=3.0,<4",
+    "markdown-it-py>=4.2,<5",
     "openai>=1.109.1,<2",
     "pymupdf>=1.24,<2",
     "python-dotenv>=1.0,<2",
@@ -87,7 +89,7 @@ show_column_numbers = true
 pretty = true
 
 [[tool.mypy.overrides]]
-module = ["yaml", "click", "marker.*", "openai"]
+module = ["yaml", "click", "marker.*", "openai", "fitz"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

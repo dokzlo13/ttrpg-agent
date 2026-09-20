@@ -46,6 +46,7 @@ The language is an implementation detail of each tool. Callers only ever touch
 │   ├── craig-stt/            python  (deps only, no source — pins the upstream GPU transcriber)
 │   ├── session-ingest/       python  (post-processing; portable, no CUDA)
 │   ├── query-5etools/        node
+│   ├── qmd/                  node    (locked upstream runtime; explicit install.sh)
 │   ├── vault-frontmatter/    node    (owns its own `yaml` dep + lockfile)
 │   ├── image-gen/            node
 │   └── foundry-mcp/          bash + node launcher for a vendored MCP server
@@ -117,8 +118,12 @@ Every one is the same six lines: resolve root, export `TTRPG_ROOT`, source
 `env.sh`, exec the payload. `qmd` and `qmd-cpu` call the shell *function* rather
 than a binary, so they carry the collection provisioning and CPU fallback.
 
-`env.sh` resolves the real `qmd`/`pi`/`claude`/`codex` binary while skipping
-`.agents/bin`, so putting this directory on `PATH` cannot cause a fork bomb.
+`env.sh` prefers qmd's locked runtime in `cli/qmd/node_modules`. Install or
+restore it with `.agents/cli/qmd/install.sh`; its native backends are deliberately
+excluded from bootstrap downloads. Existing external qmd installations remain
+a fallback with an install hint. The `pi`/`claude`/`codex` and fallback qmd
+resolvers skip `.agents/bin`, so putting this directory on `PATH` cannot cause
+a fork bomb.
 
 Skills reference these paths and never a bare tool name. A bare `qmd` or
 `marker_single` runs outside the contract and writes gigabytes into `~/.cache/`.

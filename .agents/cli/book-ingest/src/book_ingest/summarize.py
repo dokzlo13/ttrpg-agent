@@ -77,7 +77,8 @@ async def _summarize_one(
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": body[:MAX_INPUT_CHARS]},
                 ],
-                reasoning_effort="none",
+                # Marker pins SDK 1.x, whose typed enum predates "none".
+                extra_body={"reasoning_effort": "none"},
                 max_completion_tokens=200,
             )
         except OpenAIError as exc:

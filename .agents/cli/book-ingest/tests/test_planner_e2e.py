@@ -191,7 +191,9 @@ def test_marker_markdown_heading_fallback_uses_token_structure():
 {body}
 """
 
-    plans, source, diagnostics = plan_sections(Path("/tmp/missing.pdf"), [], 2, "Sample Book", markdown)
+    plans, source, diagnostics = plan_sections(
+        Path("/tmp/missing.pdf"), [], 2, "Sample Book", markdown
+    )
 
     assert source == "marker-markdown-headings"
     assert diagnostics["chosen"] == "marker-markdown-headings"

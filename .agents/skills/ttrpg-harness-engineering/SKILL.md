@@ -1,13 +1,9 @@
 ---
 name: ttrpg-harness-engineering
 description: |
-  Maintain this project's multi-harness toolchain: .agents/ canonical sources,
-  the environment contract, hermetic bin/ entrypoints, generated pi/Claude/Codex
-  adapters, the tool contract, and bootstrap/doctor/sync/verify. Use when adding
-  or changing a skill, prompt, tool, MCP server, or harness adapter; when a
-  harness stops discovering project resources; when caches leak outside the
-  project; or when something under .claude/, .pi/, or .codex/ looks hand-edited. Operates
-  on the toolchain only — never on vault/, imports/, or .cache/ data.
+  Maintain the .agents toolchain and generated pi/Claude/Codex adapters. Use
+  for skill, prompt, tool, MCP, or adapter changes; discovery failures; or
+  cache-isolation problems. Excludes live vault, import, and cache data.
 ---
 
 # ttrpg-harness-engineering
@@ -15,6 +11,10 @@ description: |
 This project is a set of capabilities that three harnesses (pi, Claude Code,
 Codex) each discover differently. This skill is how that stays true over time
 instead of drifting back into one harness's dialect.
+
+When revising skills or prompts, use
+[instruction maintenance](references/instruction-maintenance.md) for the review
+criteria and current official guidance. Ordinary tool fixes do not need it.
 
 ## Scope boundary — read this first
 
@@ -86,10 +86,11 @@ L0  Data            vault/ imports/ .cache/                   <- NEVER TOUCHED
 
 ## What each harness can and cannot do
 
-Established by running the real binaries, not from docs. Re-probe if a version
-moves.
+The adapter behavior below was measured with pi 0.83, Claude Code 2.1.220, and
+Codex 0.146. Re-probe affected behavior when versions move; actual exposed tools
+take precedence over these historical observations.
 
-| Capability | pi 0.83 | Claude Code 2.1.220 | Codex 0.146 |
+| Capability | pi | Claude Code | Codex |
 |---|---|---|---|
 | `.agents/skills/` discovery | native | needs `.claude/skills/<n>` symlinks (followed) | native |
 | `AGENTS.md` | yes | **no** — needs `CLAUDE.md` → `@AGENTS.md` | yes |
@@ -98,7 +99,7 @@ moves.
 | Project hooks | extensions | `.claude/settings.json` | **no project scope** (user-scope `~/.codex/hooks.json` exists) |
 | Env injection per command | `shellCommandPrefix` | `SessionStart` → `$CLAUDE_ENV_FILE` | parent-process inheritance only |
 | → shell *functions* propagate | yes | yes | **no** (fresh shell per command) |
-| Parallel multi-agent | chain runner | `.claude/workflows/*.js` | no |
+| Parallel multi-agent | chain runner | `.claude/workflows/*.js` | native collaboration if exposed; no project chain runner |
 
 Consequences worth remembering:
 
@@ -136,6 +137,10 @@ Consequences worth remembering:
 
 ## Diagnose before changing
 
+Inspect existing changes first. Use doctor for environment/discovery failures
+and verify for adapter/toolchain changes; a wording-only edit needs its relevant
+skill validation and generated-adapter check, not an unrelated dependency audit.
+
 ```bash
 git status --short                 # is anything already dirty?
 .agents/harness doctor             # Tier G probes + adapter drift + vendor pins
@@ -170,6 +175,7 @@ find ~/.cache/huggingface ~/.cache/datalab ~/.cache/uv ~/.cache/torch ~/.npm \
      -newermt "$STAMP" 2>/dev/null | head          # must be EMPTY
 
 # tests
+source .agents/env.sh
 uv run --project .agents/cli/book-ingest pytest
 uv run --project .agents/cli/vault-sync   pytest .agents/cli/vault-sync/tests
 node --test .agents/cli/vault-frontmatter/*.test.js .agents/cli/image-gen/*.test.js
