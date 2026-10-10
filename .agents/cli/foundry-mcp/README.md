@@ -105,6 +105,21 @@ For that endpoint's login request, it also supplies Foundry v14's `userId`
 field and the matching `Origin` header required by Foundry 14.368. Other
 destinations and routes retain their original headers and payloads.
 
+### Reconnect after Foundry restarts
+
+If the MCP tools still respond but `get_world` reports "Not connected to
+FoundryVTT server", call `show_credentials`, then `choose_foundry_instance`
+with the configured entry's `_id` or `item_order`. Selecting the same instance
+reconnects and authenticates again. Verify with `get_world`; the credentials
+list's `currently_active` marker alone does not establish socket health.
+
+This path works through the server's own tools, including under Claude Code
+and Codex when those tools are exposed. It reuses cached connection details;
+it does not rerun bootstrap or reload `.env`. Restart the MCP process for
+changed credentials, endpoint, world/user identity, or launcher code. If the
+process is unavailable and the harness exposes no lifecycle control, restart
+the agent session.
+
 ## Install and test
 
 Installation normally happens automatically. To prepare explicitly:
@@ -162,5 +177,6 @@ with `.agents/harness vendor status`.
 ## Password rotation
 
 Change the password in Foundry User Management and
-`FOUNDRY_MCP_PASSWORD` in `.env`, then restart/reconnect the MCP server. The
-credentials cache is regenerated on the next start.
+`FOUNDRY_MCP_PASSWORD` in `.env`, then restart the MCP server process. The
+credentials cache is regenerated on the next start. Selecting an instance in
+the existing process does not reload the changed password.

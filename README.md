@@ -303,7 +303,7 @@ gap has a stated workaround.
 | Bare `qmd …` in a tool shell | ✅ | ✅ | ❌ functions don't cross |
 | Tools via `.agents/bin/*` | ✅ | ✅ | ✅ |
 | Parallel multi-agent | chain runner | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
-| Runtime MCP reconnect | `mcp({...})` | restart session | restart session |
+| MCP server lifecycle | `mcp({...})` | restart session if no lifecycle control is exposed | restart session if no lifecycle control is exposed |
 
 ### Known gaps and what to do about them
 
@@ -313,6 +313,11 @@ gap has a stated workaround.
   this trusted repository and restart the session after configuration changes.
   `.agents/harness doctor` verifies both project discovery and that no copy has
   leaked into the user-level Codex config.
+- **An existing Foundry MCP server can reconnect after Foundry restarts.** Use
+  `show_credentials` → `choose_foundry_instance` for the same configured entry
+  → `get_world`. This is separate from relaunching the MCP server process;
+  changed `.env` or launcher inputs still require a process restart. See the
+  [connector lifecycle guide](.agents/cli/foundry-mcp/README.md#reconnect-after-foundry-restarts).
 
 - **Codex gets no shell functions**, only inherited environment variables (via
   the `.agents/bin/codex` launcher). A bare `qmd` will not work there. Use

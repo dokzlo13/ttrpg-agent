@@ -144,7 +144,7 @@ codex_default_tools_approval_mode = "writes"
 [[vendor]]
 name = "5etools"
 repo = "https://github.com/5etools-mirror-3/5etools-src.git"
-ref = "v2.35.1"
+ref = "v2.37.0"
 dest = ".cache/vendor/5etools"
 env = "TTRPG_5ETOOLS_DIR"
 size_hint = "~190 MB"

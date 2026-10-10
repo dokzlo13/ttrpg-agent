@@ -452,8 +452,11 @@ Available when running under pi, absent elsewhere. None is load-bearing.
   output file path — do **not** pass `output: false`; this runtime may stringify it.
 - **The chain runner** (`.pi/chains/*.json`) for parallel multi-stage work.
 - **`mcp({...})`** as a runtime meta-tool: inspect server status, list discovered
-  tools, reconnect mid-session. Claude and Codex attach MCP at session start
-  only — the equivalent of `mcp({connect: ...})` there is restarting the session.
+  tools, and manage the MCP server mid-session. Without equivalent lifecycle
+  controls, Claude and Codex need a session restart to relaunch a missing or
+  failed MCP process. An existing server may expose its own connection tools:
+  Foundry's `choose_foundry_instance` reconnects after a Foundry restart without
+  restarting the agent. See `ttrpg-foundry-mcp` for that procedure.
 - **`/reload`** to pick up changed project resources without restarting.
 - **`.pi/settings.json`** — provider, model routing, packages, compaction,
   `shellCommandPrefix`. Hand-authored, not generated.

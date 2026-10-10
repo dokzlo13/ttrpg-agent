@@ -92,9 +92,18 @@ const classes = await globalThis.DataUtil.loadJSON(path.join(root, 'data/class/c
   ```
 - Items:
   ```js
-  RendererMarkdown.item.getCompactRenderedString(item)
+  const previousCwd = process.cwd();
+  try {
+    process.chdir(root);
+    await Renderer.item.pPopulatePropertyAndTypeReference();
+    console.log(RendererMarkdown.item.getCompactRenderedString(item));
+  } finally {
+    process.chdir(previousCwd);
+  }
   ```
-  If that throws on a weird base-item case, fall back to a custom summary.
+  Load the native property/type references before rendering raw item records.
+  The loader reads relative to the mirror; missing references can throw on a
+  later timer, outside a surrounding `try/catch`.
 - Monsters:
   ```js
   await RendererMarkdown.exporting.pGetMarkdownDoc({ents:[monster], prop:'monster'})

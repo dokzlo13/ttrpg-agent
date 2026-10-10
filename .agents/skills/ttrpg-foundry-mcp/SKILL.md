@@ -35,8 +35,9 @@ codex mcp get foundry-vtt                        # reads .codex/config.toml
 .agents/harness doctor                           # checks project discovery and global isolation
 ```
 
-Codex attaches MCP servers at session start, so **restart Codex** after syncing
-or changing the configuration.
+Codex attaches MCP servers at session start, so restart Codex after changing
+MCP registration. If tools are already present and only Foundry restarted,
+use the instance reconnect procedure below first.
 
 ## Boundaries
 
@@ -132,8 +133,9 @@ Two mitigations, both required:
    ```
 
 6. Under pi, `/reload` after changing `.mcp.json` or `.pi/mcp.json`; under
-   Claude Code or Codex, restart the session. Reconnecting is sufficient for
-   `.env` or launcher-only changes.
+   Claude Code or Codex, restart the session after MCP registration changes.
+   Changes to `.env` or the launcher require restarting the MCP server process
+   so bootstrap runs again; selecting a cached instance does not reload them.
 
 The runtime bootstrap discovers the active world, resolves the exact configured
 username to Foundry's internal user document ID, ensures the upstream
@@ -160,22 +162,35 @@ node --check .agents/cli/foundry-mcp/preload.cjs
 .agents/cli/foundry-mcp/smoke-test.sh
 ```
 
-Then inspect the server from inside the session. **This step is harness-specific
-and is the one place where the harnesses genuinely differ**, because pi exposes
-MCP lifecycle as a runtime meta-tool and the others do not:
+Distinguish a disconnected Foundry socket from a missing or failed MCP server.
+When the Foundry tools still respond after a world/server restart:
+
+1. Call `show_credentials` to identify the configured instance; it omits passwords.
+2. Call `choose_foundry_instance` with that entry's `_id` or `item_order`, even
+   if it is marked `currently_active`. That marker does not prove the socket
+   is connected. Selecting the same entry reconnects and authenticates again.
+3. Confirm with `get_world`; check the world ID and core/system versions.
+
+This uses the existing server's tools on any harness that exposes them. It
+does not rerun bootstrap or reload credentials, endpoint settings, or launcher
+code. Restart the MCP server process after those inputs change, or when the
+new world needs a different user ID. If the reconnect fails, use the diagnostics
+below rather than repeatedly authenticating.
+
+When tools are missing or the MCP server itself is unresponsive, use the
+harness's available lifecycle controls:
 
 - **pi** — a live gateway you can drive mid-session:
   1. `mcp({})` for server status.
   2. `mcp({server: "foundry-vtt"})` for discovered tools.
   3. `mcp({connect: "foundry-vtt"})` if disconnected.
-- **Claude Code / Codex** — MCP servers are attached at session start and there
-  is no reconnect meta-tool. If the server is missing or wedged, **restart the
-  session**; that is the equivalent of pi's `mcp({connect: ...})`. Confirm the
-  config first with `.agents/bin/foundry-mcp --print-endpoint`, which exercises
-  the same launcher path without touching the session.
+- **Claude Code / Codex** — if no server lifecycle control is exposed, restart
+  the session to relaunch the MCP process. Confirm the configuration first with
+  `.agents/bin/foundry-mcp --print-endpoint`. A disconnected Foundry socket
+  alone does not require this when the instance-selection tools above work.
 
-On every harness, finish by calling a read-only tool such as
-`foundry_vtt_get_world`.
+On every harness, finish by calling the read-only `get_world` tool (its exposed
+name may carry a server prefix).
 
 Common failures:
 

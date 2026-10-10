@@ -509,7 +509,13 @@ async function renderMarkdownRecord(record, query) {
   }
   if (query.entityType === "item") {
     try {
-      return await withRepoCwd(repoRoot, () => globalThis.RendererMarkdown.item.getCompactRenderedString(record));
+      return await withRepoCwd(repoRoot, async () => {
+        // Raw item loading does not initialize the native renderer's reference
+        // tables. Missing properties otherwise throw on a later timer, outside
+        // this catch, after the CLI has already printed incomplete Markdown.
+        await globalThis.Renderer.item.pPopulatePropertyAndTypeReference();
+        return globalThis.RendererMarkdown.item.getCompactRenderedString(record);
+      });
     } catch {
       return formatItemSummary(record);
     }
