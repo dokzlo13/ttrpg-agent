@@ -87,8 +87,8 @@ Two mitigations, both required:
    highest role, so a real role-4 Gamemaster always outranks MCP. At role 4 the
    two tie and the winner is order-dependent.
 2. **Do not leave the session running.** `smoke-test.mjs` reaps its own server
-   (the SDK's `StdioClientTransport.close()` aborts its controller and drops the
-   child reference *without* killing it, so this must be done explicitly). After
+   explicitly (SDK 1.x `StdioClientTransport.close()` now terminates the child,
+   but SDK 0.6 silently left it running, so the reap stays as a guard). After
    any manual/ad-hoc run, confirm with:
 
    ```bash

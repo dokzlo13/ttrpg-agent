@@ -30,12 +30,12 @@ durable state and is never a cleanup target.
 No Foundry-side module is required. The installer removes build-only
 dependencies after compilation.
 
-The source checkout and its lockfile remain unmodified. Installation applies a
-tested `ws@8.21.3` runtime override to fix vulnerabilities in the upstream lock's
-8.18.x release. SDK 0.6.1 remains pinned upstream: SDK 1.30 fails its TypeScript
-server contract. The SDK's outstanding DNS-rebinding advisory concerns an HTTP
-server transport; this launcher exposes only stdio. Do not add an HTTP transport
-without migrating the SDK first.
+The source checkout and its lockfile remain unmodified, and installation uses
+the upstream lock as-is (`npm ci`, build, prune). Upstream now ships
+`@modelcontextprotocol/sdk` 1.32 and `ws` 8.22, so the earlier local `ws`
+runtime override is gone; do not reintroduce one unless `npm audit --omit=dev`
+in the checkout reports a vulnerability the upstream lock has not fixed. This
+launcher exposes only the stdio transport.
 
 The compatibility preload also suppresses raw world packets, mutation payloads,
 and session identifiers in upstream stderr while retaining lifecycle and error

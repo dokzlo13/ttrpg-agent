@@ -144,7 +144,7 @@ codex_default_tools_approval_mode = "writes"
 [[vendor]]
 name = "5etools"
 repo = "https://github.com/5etools-mirror-3/5etools-src.git"
-ref = "v2.37.0"
+ref = "v2.39.0"
 dest = ".cache/vendor/5etools"
 env = "TTRPG_5ETOOLS_DIR"
 size_hint = "~190 MB"
@@ -152,7 +152,7 @@ size_hint = "~190 MB"
 [[vendor]]
 name = "foundry-vtt-mcp"
 repo = "https://github.com/TheStranjer/foundry-vtt-mcp.git"
-ref = "66a764fb0837e437e955bf2746ccda307f84d61c"
+ref = "a9a132dd83ab9a58e6b4d5d4a095bc72032ca38b"
 dest = ".cache/vendor/foundry-vtt-mcp"
 build = 'FOUNDRY_MCP_REF="$VENDOR_REF" FOUNDRY_MCP_UPSTREAM_DIR="$VENDOR_DIR" "$TTRPG_ROOT/.agents/cli/foundry-mcp/install.sh"'
 env = "FOUNDRY_MCP_UPSTREAM_DIR"

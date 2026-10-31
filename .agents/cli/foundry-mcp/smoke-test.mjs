@@ -6,7 +6,8 @@ import path from "node:path";
 const cliDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(cliDir, "../../..");
 const upstreamDir = process.env.FOUNDRY_MCP_UPSTREAM_DIR || path.join(projectRoot, ".cache/vendor/foundry-vtt-mcp");
-const sdkRoot = path.join(upstreamDir, "node_modules/@modelcontextprotocol/sdk/dist/client");
+// SDK 1.x ships dual builds; the ESM client lives under dist/esm/.
+const sdkRoot = path.join(upstreamDir, "node_modules/@modelcontextprotocol/sdk/dist/esm/client");
 const {Client} = await import(pathToFileURL(path.join(sdkRoot, "index.js")));
 const {StdioClientTransport} = await import(pathToFileURL(path.join(sdkRoot, "stdio.js")));
 
@@ -19,8 +20,10 @@ const client = new Client(
   {capabilities: {}},
 );
 
-// The SDK's StdioClientTransport.close() aborts its controller and drops the
-// child reference WITHOUT killing it, so the server survives the test and stays
+// SDK 0.6's StdioClientTransport.close() dropped the child WITHOUT killing it;
+// SDK 1.x escalates stdin-EOF -> SIGTERM -> SIGKILL (run.sh exec's node, so
+// that pid is the server). The explicit reap below stays as a guard: if an SDK
+// change ever regresses close(), the server would survive the test and stay
 // logged into Foundry as a GM user. A lingering MCP session is not harmless: it
 // is `isGM`, so Foundry's `game.users.activeGM` election can pick it, and
 // socketlib routes every executeAsGM call to `activeGM?.isSelf` alone. Because

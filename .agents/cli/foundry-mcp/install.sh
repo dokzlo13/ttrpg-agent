@@ -17,7 +17,7 @@ UPSTREAM_DIR="${FOUNDRY_MCP_UPSTREAM_DIR:-$PROJECT_ROOT/.cache/vendor/foundry-vt
 # pin is the [[vendor]] block for foundry-vtt-mcp in .agents/manifest.toml —
 # move it with `.agents/harness vendor update foundry-vtt-mcp <ref>` and keep
 # the two in sync (`.agents/harness vendor status` compares them).
-UPSTREAM_REF="${FOUNDRY_MCP_REF:-66a764fb0837e437e955bf2746ccda307f84d61c}"
+UPSTREAM_REF="${FOUNDRY_MCP_REF:-a9a132dd83ab9a58e6b4d5d4a095bc72032ca38b}"
 REPOSITORY="https://github.com/TheStranjer/foundry-vtt-mcp.git"
 
 if [[ ! -d "$UPSTREAM_DIR/.git" ]]; then
@@ -42,11 +42,6 @@ git -C "$UPSTREAM_DIR" checkout --quiet --detach FETCH_HEAD
   npm run build
   # Build tools are not needed by the running stdio server.
   npm prune --omit=dev --audit=false --no-save
-  # Keep the upstream source/lock untouched while replacing vulnerable ws
-  # 8.18.x with a tested, API-compatible runtime. Apply AFTER prune, which
-  # restores locked versions. Keep lockfile reads enabled to avoid updating
-  # unrelated dependencies. SDK 1.x requires an upstream TypeScript migration.
-  npm install --no-save --omit=dev --ignore-scripts ws@8.21.3
 )
 
 printf '[foundry-vtt-mcp] Installed upstream revision %s\n' "$(git -C "$UPSTREAM_DIR" rev-parse HEAD)" >&2
