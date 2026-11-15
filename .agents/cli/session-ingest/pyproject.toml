@@ -29,7 +29,7 @@ packages = ["src/session_ingest"]
 # transcription CLI from the same commit) in one change set, then relock both
 # and re-run tests/test_sdk_contract.py.
 [tool.uv.sources]
-craig-stt-dataset = { git = "https://github.com/dokzlo13/craig-stt", rev = "768de46ac9b1caebb32e2f9cda8531e1a300bc4f", subdirectory = "packages/craig-stt-dataset" }
+craig-stt-dataset = { git = "https://github.com/dokzlo13/craig-stt", rev = "d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548", subdirectory = "packages/craig-stt-dataset" }
 
 [dependency-groups]
 dev = [

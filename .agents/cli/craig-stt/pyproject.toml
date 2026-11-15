@@ -15,4 +15,4 @@ package = false
 # takes craig-stt-dataset from the same commit) in one change set, then relock
 # both and re-run the consumer contract test.
 [tool.uv.sources]
-craig-stt = { git = "https://github.com/dokzlo13/craig-stt", rev = "768de46ac9b1caebb32e2f9cda8531e1a300bc4f" }
+craig-stt = { git = "https://github.com/dokzlo13/craig-stt", rev = "d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" }

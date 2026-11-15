@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 
 [[package]]
@@ -91,7 +91,7 @@ wheels = [
 [[package]]
 name = "craig-stt"
 version = "0.1.0"
-source = { git = "https://github.com/dokzlo13/craig-stt?rev=768de46ac9b1caebb32e2f9cda8531e1a300bc4f#768de46ac9b1caebb32e2f9cda8531e1a300bc4f" }
+source = { git = "https://github.com/dokzlo13/craig-stt?rev=d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548#d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" }
 dependencies = [
     { name = "craig-stt-dataset" },
     { name = "faster-whisper" },
@@ -113,7 +113,7 @@ cuda = [
 [[package]]
 name = "craig-stt-dataset"
 version = "1.2.0"
-source = { git = "https://github.com/dokzlo13/craig-stt?subdirectory=packages%2Fcraig-stt-dataset&rev=768de46ac9b1caebb32e2f9cda8531e1a300bc4f#768de46ac9b1caebb32e2f9cda8531e1a300bc4f" }
+source = { git = "https://github.com/dokzlo13/craig-stt?subdirectory=packages%2Fcraig-stt-dataset&rev=d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548#d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" }
 dependencies = [
     { name = "pydantic" },
 ]
@@ -652,7 +652,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "craig-stt", extras = ["cuda"], git = "https://github.com/dokzlo13/craig-stt?rev=768de46ac9b1caebb32e2f9cda8531e1a300bc4f" }]
+requires-dist = [{ name = "craig-stt", extras = ["cuda"], git = "https://github.com/dokzlo13/craig-stt?rev=d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" }]
 
 [[package]]
 name = "typer"

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.13"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -209,7 +209,7 @@ wheels = [
 [[package]]
 name = "craig-stt-dataset"
 version = "1.2.0"
-source = { git = "https://github.com/dokzlo13/craig-stt?subdirectory=packages%2Fcraig-stt-dataset&rev=768de46ac9b1caebb32e2f9cda8531e1a300bc4f#768de46ac9b1caebb32e2f9cda8531e1a300bc4f" }
+source = { git = "https://github.com/dokzlo13/craig-stt?subdirectory=packages%2Fcraig-stt-dataset&rev=d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548#d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" }
 dependencies = [
     { name = "pydantic" },
 ]
@@ -812,7 +812,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
-    { name = "craig-stt-dataset", git = "https://github.com/dokzlo13/craig-stt?subdirectory=packages%2Fcraig-stt-dataset&rev=768de46ac9b1caebb32e2f9cda8531e1a300bc4f" },
+    { name = "craig-stt-dataset", git = "https://github.com/dokzlo13/craig-stt?subdirectory=packages%2Fcraig-stt-dataset&rev=d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" },
     { name = "openai", specifier = ">=3.16.2,<4" },
     { name = "pymorphy3", specifier = ">=2.0" },
     { name = "pymorphy3-dicts-ru", specifier = ">=2.4" },

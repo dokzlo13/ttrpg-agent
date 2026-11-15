@@ -623,10 +623,34 @@ relock both, and re-run that test.
 
 ## Quality gates
 
+Run from the repository root, with the project environment loaded:
+
 ```bash
-cd .agents/cli/session-ingest
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
-uv run pytest
+source .agents/env.sh
+uv run --project .agents/cli/session-ingest ruff check .agents/cli/session-ingest
+uv run --project .agents/cli/session-ingest ruff format --check .agents/cli/session-ingest
+uv run --project .agents/cli/session-ingest mypy \
+  --config-file .agents/cli/session-ingest/pyproject.toml \
+  .agents/cli/session-ingest/src .agents/cli/session-ingest/tests
+uv run --project .agents/cli/session-ingest pytest \
+  -c .agents/cli/session-ingest/pyproject.toml .agents/cli/session-ingest/tests
 ```
+
+For a producer pin update, also run the consumer roundtrip with a short synthetic
+recording produced by the new revision. Set `TTRPG_SESSION_TEST_DATASET` to its
+complete dataset directory (keep all manifest roles together), then run the
+same pytest command with
+`.agents/cli/session-ingest/tests/test_producer_roundtrip.py` as its target and
+`--tb=no` to keep private transcript text out of assertion failure output.
+The test uses `open_dataset(verify=True)`, adopts, measures QA, renders, queries
+the transcript through `grep`, and assembles/views a deterministic record. It
+checks text, timestamps, speaker identity, evidence anchors, unchanged source
+files and digest, and repeat-render caching. The fixture case runs by default;
+the external case skips unless explicitly configured.
+
+Consumer output goes to pytest's temporary workspace, with no API key, campaign
+notes, or qmd indexing. It deliberately tests the consumer verbs independently
+of the production `next_steps` workflow. Do not prefix test roots onto
+`.agents/bin/session-ingest`: its launcher restores the canonical roots. Keep
+private recordings and test output out of Git; the committed test contains no
+recording-specific paths or content.
