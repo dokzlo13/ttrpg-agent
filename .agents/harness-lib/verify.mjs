@@ -50,37 +50,36 @@ export function runVerify(root, manifest, report) {
   if (strict.ok && strict.out.endsWith("OK")) ok("errexit guard", "env.sh survives `set -euo pipefail` with qmd absent");
   else bad("errexit guard", `env.sh aborts under errexit: ${strict.out.split("\n").pop()}`);
 
-  // env.sh is sourced by the harness's Bash tool, which uses the user's login
-  // shell — zsh on many machines. Bashisms (`${v,,}`, `type -aP`) and, worse,
-  // `local path=…` (zsh ties lowercase `path` to PATH) break Tier 2 silently.
-  const zshAvailable = bash("command -v zsh >/dev/null 2>&1 && echo yes || echo no");
-  if (zshAvailable.out.trim() === "yes") {
-    const zsh = bash(
-      'cd "$TTRPG_ROOT" && zsh -c \'source ./.agents/env.sh; qmd status\' 2>&1 | head -20',
-      { vars: { TTRPG_ROOT: root } },
-    );
-    const noisy = /command not found|bad substitution|parse error/i.test(zsh.out);
-    if (zsh.ok && !noisy) ok("zsh compatibility", "env.sh sources cleanly and `qmd` works under zsh");
-    else bad("zsh compatibility", zsh.out.split("\n").find((l) => /not found|substitution|error/i.test(l)) || "failed under zsh");
-  } else {
-    report.row("SKIP", "zsh compatibility", "zsh not installed");
+  // Probe each shell's environment even on a fresh checkout. QMD itself is
+  // optional. When installed it must actually return this project's index.
+  const env = contractEnv(root);
+  for (const [shell, init] of [["zsh", "env.sh"], ["fish", "env.fish"]]) {
+    const name = `${shell} compatibility`;
+    if (!run(shell, ["--version"]).ok) {
+      report.row("SKIP", name, `${shell} not installed`);
+      continue;
+    }
+    const script = [
+      `source .agents/${init}`,
+      'echo "XDG=$XDG_CACHE_HOME"',
+      'echo "QMD=$TTRPG_QMD_BIN"',
+      ...(env.TTRPG_QMD_BIN ? ["qmd status"] : []),
+    ].join(" && ");
+    const probe = run(shell, ["-c", script], { cwd: root, env: { ...process.env, TTRPG_ROOT: root } });
+    const lines = probe.out.split("\n");
+    if (!probe.ok || !lines.includes(`XDG=${path.join(root, ".cache/xdg")}`) ||
+        !lines.includes(`QMD=${env.TTRPG_QMD_BIN ?? ""}`)) {
+      bad(name, `${init} or qmd status failed to load the project environment`);
+    } else if (!env.TTRPG_QMD_BIN) {
+      ok(name, `${init} adopts the project environment`);
+    } else if (!probe.out.includes(path.join(root, ".cache/xdg/qmd/index.sqlite"))) {
+      bad(name, "qmd status did not report the project index");
+    } else {
+      ok(name, `${init} and qmd status use the project environment`);
+    }
   }
-
-  // fish is not POSIX and cannot source env.sh at all; it gets .agents/env.fish,
-  // which transcribes `TTRPG_ENV_DUMP=1 bash env.sh` and delegates qmd to the
-  // Tier 1 entrypoints. Assert the dump contract and the fish shim agree.
-  const fishAvailable = bash("command -v fish >/dev/null 2>&1 && echo yes || echo no");
-  if (fishAvailable.out.trim() === "yes") {
-    const fish = bash(
-      'cd "$TTRPG_ROOT" && fish -c \'source ./.agents/env.fish; echo "XDG=$XDG_CACHE_HOME"; qmd status | head -3\' 2>&1',
-      { vars: { TTRPG_ROOT: root } },
-    );
-    const adopted = fish.out.includes(`XDG=${path.join(root, ".cache/xdg")}`);
-    const worked = fish.out.includes(path.join(root, ".cache/xdg/qmd/index.sqlite"));
-    if (fish.ok && adopted && worked) ok("fish compatibility", "env.fish adopts the contract and `qmd` works");
-    else bad("fish compatibility", fish.out.split("\n").slice(0, 2).join(" / ") || "failed under fish");
-  } else {
-    report.row("SKIP", "fish compatibility", "fish not installed");
+  if (!env.TTRPG_QMD_BIN) {
+    report.row("DEFERRED", "qmd status", "optional runtime absent", ".agents/cli/qmd/install.sh");
   }
 
   // Every variable env.sh exports must appear in its TTRPG_ENV_DUMP list, or
@@ -114,7 +113,6 @@ export function runVerify(root, manifest, report) {
   // NOT started under the contract. Without contractEnv() those quietly
   // populate ~/.cache/uv and ~/.npm — bootstrap being exactly the thing that
   // must not leak. Ask the tools where they think their caches are.
-  const env = contractEnv(root);
   // npm redacts "protected" config values (e.g. a path containing a UUID), so
   // trust the contract's own value and use npm only as a corroborating probe.
   const npmFromEnv = env.npm_config_cache ?? "";
@@ -138,7 +136,7 @@ export function runVerify(root, manifest, report) {
     const abs = path.join(root, rel);
     const n = fs.existsSync(abs) ? fs.readdirSync(abs).length : 0;
     if (n > 0) ok(rel, `${n} entries`);
-    else report.row("WILL-FETCH-ON-USE", rel, "empty — will be downloaded on first use");
+    else report.row("DEFERRED", rel, "empty — will be downloaded on first use");
   }
 
   // --- .qmd is gone --------------------------------------------------------
@@ -235,7 +233,7 @@ export function runVerify(root, manifest, report) {
   report.section("Tool environments");
   const yamlDir = path.join(root, ".agents/cli/vault-frontmatter/node_modules/yaml");
   if (fs.existsSync(yamlDir)) ok("vault-frontmatter yaml", "installed beside the module that requires it");
-  else bad("vault-frontmatter yaml", "missing", "npm install --prefix .agents/cli/vault-frontmatter");
+  else bad("vault-frontmatter yaml", "missing", ".agents/harness bootstrap --apply");
 
   // --- regenerate-and-diff -------------------------------------------------
   report.section("Adapter drift");
@@ -297,7 +295,7 @@ export function runVerify(root, manifest, report) {
     "\\.pi/skills\\b",
     "\\.pi/cli\\b",
     "\\.pi/scripts\\b",
-    // NOT listed: .pi/prompts/, .pi/chains/, .pi/agents/. Those directories
+    // NOT listed: .pi/prompts/, .pi/workflows/, .pi/agents/. Those directories
     // still exist as GENERATED output and are legitimately referenced when
     // describing where pi finds things. Authoring moved to .agents/, which the
     // do-not-edit headers and AGENTS.md enforce instead.

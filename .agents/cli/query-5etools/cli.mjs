@@ -8,12 +8,10 @@ import { query5etools } from "./query-5etools.js";
 await runCli(spec, process.argv.slice(2), async (values) => {
   const result = await query5etools(values);
   if (!result.truncated) return result.text;
-  // Never cap silently. pi's tool surfaces `truncated` in its details payload;
-  // the CLI has only stdout, so say it in words — otherwise "Found 10" reads as
-  // "there are 10" when there are 19.
-  return (
-    `${result.text}\n\n` +
-    `NOTE: truncated — showing ${result.returnedCount} of ${result.totalMatches} matches. ` +
-    `Raise --limit to see the rest.`
-  );
+  const notice = `NOTE: truncated — showing ${result.returnedCount} of ${result.totalMatches} matches.`;
+  if (result.query.output === "json") {
+    process.stderr.write(`${notice}\n`);
+    return result.text;
+  }
+  return `${result.text}\n\n${notice}`;
 });

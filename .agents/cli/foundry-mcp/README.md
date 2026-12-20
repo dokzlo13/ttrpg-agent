@@ -2,21 +2,13 @@
 
 Project-local launcher for the unmodified
 [`TheStranjer/foundry-vtt-mcp`](https://github.com/TheStranjer/foundry-vtt-mcp)
-server. It connects a harness running in Linux/WSL to an active Foundry VTT
-world and adapts two upstream assumptions: HTTPS port 443 and publicly trusted
-TLS.
+server. It connects Linux or WSL to a running Foundry world over HTTPS/WSS.
+Use `.agents/bin/foundry-mcp` as the stdio command in every harness. It
+applies project paths and settings even if the shell hooks never ran.
 
-This is a project tool under `.agents/cli/`, not a harness extension: it is an
-external stdio MCP server launcher, not a pi lifecycle extension or a
-replacement for the MCP gateway.
-
-**Always start it through `.agents/bin/foundry-mcp`.** MCP servers are spawned
-by the harness itself rather than by its Bash tool, so they never see pi's
-`shellCommandPrefix` or Claude's `$CLAUDE_ENV_FILE`. The hermetic entrypoint is
-the only thing that applies the environment contract to this server on any
-harness. The upstream clone lives at `.cache/vendor/foundry-vtt-mcp`; the
-Foundry credential lives at `.agents/state/foundry-credentials.json`, which is
-durable state and is never a cleanup target.
+The vendor checkout lives at `.cache/vendor/foundry-vtt-mcp` and the private
+credential at `.agents/state/foundry-credentials.json`. Preserve the credential
+during cache maintenance. Never print it, include it in reports or commit it.
 
 ## Requirements
 
@@ -30,17 +22,16 @@ durable state and is never a cleanup target.
 No Foundry-side module is required. The installer removes build-only
 dependencies after compilation.
 
-The source checkout and its lockfile remain unmodified, and installation uses
-the upstream lock as-is (`npm ci`, build, prune). Upstream now ships
-`@modelcontextprotocol/sdk` 1.32 and `ws` 8.22, so the earlier local `ws`
-runtime override is gone; do not reintroduce one unless `npm audit --omit=dev`
-in the checkout reports a vulnerability the upstream lock has not fixed. This
-launcher exposes only the stdio transport.
+The manifest pins the upstream code. Vendor sync uses `npm ci` and the
+upstream `prepare` script to compile it. It then uses npm's compatible update
+resolution for production packages, omitting development dependencies and
+leaving the vendor's tracked files untouched. This allows upstream-supported
+fixes to the SDK and WebSocket library. Runtime patches may change on the
+next sync. Check the installed tree with `npm ls` and
+`npm audit --omit=dev --no-package-lock` under the environment contract.
 
-The compatibility preload also suppresses raw world packets, mutation payloads,
-and session identifiers in upstream stderr while retaining lifecycle and error
-messages. `WEBSOCKETS_DIRECTORY`, if explicitly configured outside this launcher,
-still enables upstream's separate raw packet log.
+Keep raw WebSocket logging off for normal use. `WEBSOCKETS_DIRECTORY` opts
+into upstream frame logging and can record private world data.
 
 ## Configuration
 
@@ -70,20 +61,23 @@ protocol or full-endpoint setting.
 Optional identity settings:
 
 ```dotenv
-FOUNDRY_MCP_WORLD=breathing-earth-5e
+FOUNDRY_MCP_WORLD=my-world
 FOUNDRY_MCP_USER_ID=FoundryDocumentId
 ```
 
-Normally use a username, not `FOUNDRY_MCP_USER_ID`: the bootstrap resolves the
-exact username to the current world's internal user ID each time the MCP server
-starts.
+Set `FOUNDRY_MCP_WORLD` to restrict the launcher to a single world. A configured
+user ID takes priority over a username. The upstream client looks up the
+other field through Foundry's join data. Name lookup tries an exact match
+first, then a unique case-insensitive match. Use an ID for ambiguous names.
 
 The Foundry user must already exist. The launcher does not create users or
 change their roles/passwords. Use a dedicated **Assistant GM (role 3)** account.
 A role-4 MCP account can win Foundry's active-GM election and receive socketlib
 automation requests that its headless client cannot answer. Keep the real GM at
 role 4, and disconnect MCP when the maintenance task finishes. Assistant GM can
-read and edit game documents, but cannot administer users or world settings.
+read and edit game documents. Check the world's `SETTINGS_MODIFY` permission
+before updating a module setting. Foundry reserves some core settings and
+user administration for a full Gamemaster.
 
 ## Lifecycle
 
@@ -93,17 +87,44 @@ read and edit game documents, but cannot administer users or world settings.
 2. resolves the endpoint, including current WSL gateway discovery;
 3. installs the pinned upstream revision under `.cache/vendor/foundry-vtt-mcp` if absent;
 4. reads `/api/status` and verifies that a world is active;
-5. resolves `FOUNDRY_MCP_USER` through Foundry's join data;
-6. ensures `.agents/state/foundry-credentials.json` has the exact current
-   credentials and mode `0600`, atomically rewriting it only when needed;
-7. starts the unmodified upstream MCP server with the targeted compatibility preload.
+5. enforces any configured world guard and writes the native credential
+   fields, including `allow_insecure_tls`, to a mode-0600 file when needed;
+6. starts the pinned upstream server with the compatibility preload.
 
-The launcher constructs one internal HTTPS endpoint from the resolved host and
-port. The preload changes TLS/port handling only for that endpoint; other HTTPS
-requests in the process retain normal certificate verification.
-For that endpoint's login request, it also supplies Foundry v14's `userId`
-field and the matching `Origin` header required by Foundry 14.368. Other
-destinations and routes retain their original headers and payloads.
+Upstream handles identity resolution, TLS policy, the v14 join payload,
+the Origin header and socket selection. The preload normalizes a nonstandard
+HTTPS port and follows a session cookie replaced by a successful login.
+Foundry 14.371 rotates that cookie. Without this step the pinned client
+successfully authenticates but receives a null socket session. Only a
+matching cookie for the configured endpoint's login, socket or upload is
+updated. The mapping stays in memory. The preload also suppresses log
+messages containing session identifiers or server-supplied login responses.
+
+## Reading documents
+
+Use the advertised tools. The pinned release has two document readers.
+
+- `get_documents` takes a `collection` such as `actors`, `items`, `journal` or
+  `settings`. It returns summary records by default. Follow `next_offset`
+  until null. An `oversized` entry needs a narrower field selection.
+- `get_document` takes a collection and an ID or name. Prefer a stable ID.
+  Without `requested_fields` it returns the full record. Use only the fields
+  needed for the task, especially for large documents.
+- For compendiums, find the pack ID using `get_compendiums` and pass `pack`
+  to the reader. A repeated display name can refer to a different document.
+
+For example, find an actor and read the selected actor's hit points.
+
+```jsonl
+{"collection":"actors","limit":10,"requested_fields":["type","folder"]}
+{"collection":"actors","id":"<actor-id>","requested_fields":["system.attributes.hp"]}
+```
+
+Check errors and the actual response shape. A server cooldown response
+containing `retryAfter` is not world data. The upstream client caches world
+metadata and compendium discovery per connection. If a cooldown was cached,
+wait the indicated interval, reconnect and verify the world. Read back
+the affected fields after any authorized write.
 
 ### Reconnect after Foundry restarts
 
@@ -122,61 +143,31 @@ the agent session.
 
 ## Install and test
 
-Installation normally happens automatically. To prepare explicitly:
+For a fresh workspace, launching the server installs the vendor if absent.
+After pulling a changed pin, run the sync step explicitly before restarting
+your MCP session. Review a new upstream commit before changing the pin.
 
 ```bash
-.agents/cli/foundry-mcp/install.sh
-```
+# Only when intentionally changing the pin
+.agents/harness vendor update foundry-vtt-mcp "$reviewed_commit"
 
-Inspect endpoint resolution without installing dependencies or requiring
-credentials:
-
-```bash
-.agents/bin/foundry-mcp --print-endpoint
-```
-
-Run an end-to-end bootstrap, MCP initialization, tool-list, and read-only world
-smoke test:
-
-```bash
-.agents/cli/foundry-mcp/smoke-test.sh
-```
-
-Expected summary:
-
-```json
-{
-  "ok": true,
-  "toolCount": 36,
-  "testedTool": "get_world",
-  "contentItems": 1
-}
-```
-
-## Upstream updates
-
-`install.sh` pins a known-good upstream commit rather than silently tracking
-`main`. This keeps MCP startup reproducible without maintaining a fork. To test
-a newer revision:
-
-```bash
-FOUNDRY_MCP_REF=<commit> .agents/cli/foundry-mcp/install.sh
-.agents/cli/foundry-mcp/smoke-test.sh
-```
-
-After review, move the authoritative pin and re-sync:
-
-```bash
-.agents/harness vendor update foundry-vtt-mcp <commit>
+# Install the declared revision
 .agents/harness vendor sync foundry-vtt-mcp
+.agents/harness vendor status
+node --test .agents/cli/foundry-mcp/*.test.cjs
 ```
 
-Then update the fallback `UPSTREAM_REF` in `install.sh` to match, and confirm
-with `.agents/harness vendor status`.
+Outside play, with a world running and authorization to connect, use
+`.agents/cli/foundry-mcp/smoke-test.sh`. Add `--reconnect` to exercise
+`choose_foundry_instance` against the same connection. The test discovers
+tools, checks an actor page, reads one actor if available, lists packs,
+validates world metadata and checks that its child exited. It prints a
+summary without document content. It authenticates a real user but does
+not edit world documents.
 
 ## Password rotation
 
-Change the password in Foundry User Management and
-`FOUNDRY_MCP_PASSWORD` in `.env`, then restart the MCP server process. The
-credentials cache is regenerated on the next start. Selecting an instance in
-the existing process does not reload the changed password.
+Change the password in Foundry User Management and update
+`FOUNDRY_MCP_PASSWORD` in the local `.env`. Restart the MCP server so the
+launcher can refresh its credential. Selecting the same instance alone
+does not reload changed credentials.

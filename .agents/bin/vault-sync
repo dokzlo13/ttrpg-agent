@@ -24,4 +24,4 @@ unset TTRPG_ENV_DUMP
 # shellcheck disable=SC1091
 source "$TTRPG_ROOT/.agents/env.sh"
 
-exec uv run --project "$TTRPG_CLI_DIR/vault-sync" vault-sync "$@"
+exec uv run --locked --project "$TTRPG_CLI_DIR/vault-sync" vault-sync "$@"

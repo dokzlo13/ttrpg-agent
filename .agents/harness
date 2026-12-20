@@ -33,7 +33,7 @@ const STATUS_COLOR = {
   PASS: 32,
   FAIL: 31,
   SKIP: 90,
-  "WILL-FETCH-ON-USE": 33,
+  "DEFERRED": 33,
   "…": 36,
 };
 
@@ -70,7 +70,7 @@ function ensureHarnessDeps() {
   // Cannot use contractEnv() here — that needs the manifest, which needs the
   // dependency we are installing. These two paths are fixed by the contract, so
   // set them directly and keep even the very first npm run out of ~/.npm.
-  const res = spawnSync("npm", ["install", "--prefix", dir, "--no-audit", "--no-fund"], {
+  const res = spawnSync("npm", ["ci", "--prefix", dir, "--no-audit", "--no-fund"], {
     stdio: ["ignore", "ignore", "inherit"],
     env: {
       ...process.env,
@@ -84,8 +84,8 @@ function ensureHarnessDeps() {
   }
   process.stderr.write(
     "\nCould not install the harness's dependencies automatically.\n" +
-      `  Run manually: npm install --prefix ${dir}\n` +
-      "  (npm and Node.js >= 22 are Tier G prerequisites — this script never installs those.)\n",
+      `  Run manually: source .agents/env.sh && npm ci --prefix "${dir}"\n` +
+      "  (npm and Node.js >= 24 are Tier G prerequisites.)\n",
   );
   return false;
 }
@@ -159,6 +159,23 @@ function usage() {
 }
 
 const [command, ...rest] = process.argv.slice(2);
+// The pin is a Git ref (or SHA) written verbatim to a TOML double-quoted
+// string, then used as a single fetch argument. Reject options and refspecs.
+function validVendorRef(ref) {
+  if (!ref || /^[-+^]/.test(ref) || ref.includes('"')) return false;
+  return spawnSync("git", ["check-ref-format", "--allow-onelevel", ref], {
+    stdio: "ignore",
+  }).status === 0;
+}
+
+// A misspelled check or dry-run option must never start a write operation.
+if (command === "sync" && rest.length ||
+    command === "bootstrap" && (rest.length > 1 || rest.length && !["--check", "--apply"].includes(rest[0])) ||
+    command === "vendor" && (rest[0] === "sync" && rest.length !== 2 ||
+                             rest[0] === "update" && (rest.length !== 3 || !validVendorRef(rest[2])))) {
+  usage();
+  process.exit(2);
+}
 const manifest = await loadManifest();
 const report = makeReport();
 

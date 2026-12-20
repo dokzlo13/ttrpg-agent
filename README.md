@@ -1,13 +1,13 @@
 # ttrpg-agent
 
-**ttrpg-agent is an opinionated, hackable D&D 5e Dungeon Master workstation that runs under [pi](https://github.com/badlogic/pi-mono), [Claude Code](https://claude.com/claude-code), or [Codex](https://developers.openai.com/codex/cli).**
+**ttrpg-agent is an opinionated, hackable D&D 5e Dungeon Master workstation that runs under [pi](https://github.com/earendil-works/pi), [Claude Code](https://claude.com/claude-code), or [Codex](https://developers.openai.com/codex/cli).**
 
 It aims to be the “ultimate solution” for DMs who are already comfortable asking coding agents to inspect files, run tools, and maintain a repo. The default stack is:
 
 - **D&D 5e / 5e 2024 prep** as the core use case.
 - **Foundry VTT** as the target table platform.
 - **Any of three agent harnesses** — pick one; you do not need all three.
-- **OpenAI API key** for metered tooling such as image generation and optional Marker LLM cleanup/captions.
+- **Optional OpenAI API key** for paid book and session processing or explicitly selected API image generation.
 - **Local-first data**: your PDFs, notes, 5etools clone, qmd index, generated assets, and Obsidian vault stay out of git.
 
 This repository tracks the machinery: skills, slash prompts, tools, shell wrappers, and small CLIs. Your campaign and reference data live in ignored local folders.
@@ -21,7 +21,7 @@ harness's configuration is *generated* from it. See
 
 ## What it can do
 
-- Search active notes, ingested books, and an optional legacy archive with **qmd**.
+- Search active notes, ingested books, and an optional legacy archive with **qmd**. Recorded sessions have a separate, opt-in transcript collection.
 - Browse/filter YAML frontmatter facets (`tags`, `type`, `status`, pages, systems) through the read-only `vault_frontmatter` tool / `.agents/bin/vault-frontmatter`.
 - Query local **5etools** for canonical creatures, spells, and items through `query_5etools` / `.agents/bin/query-5etools`.
 - Ingest RPG PDFs into cross-linked Markdown under `vault/library/books/` using **marker-pdf**.
@@ -29,7 +29,8 @@ harness's configuration is *generated* from it. See
 - Convert OSR/BX/OSE/AD&D-style monsters and traps into D&D 5e/2024 equivalents.
 - Produce **Foundry 5e Statblock Importer** paste text and separate Foundry dnd5e enricher prose.
 - Connect to a running **Foundry VTT** world through MCP for live world inspection and controlled document operations.
-- Generate OpenAI image assets on explicit request, with adjacent Markdown asset notes for indexing.
+- Transcribe Craig recordings locally, inspect QA and produce owner-reviewed session chronicles.
+- Illustrate explicit requests using the harness subscription when available. Save the selected image with a searchable Markdown note.
 - Run isolated parallel ideation plus curation for open-ended creative design, and (under pi) delegate slow/noisy research and monster conversion to focused subagents.
 
 ## What it is not
@@ -62,6 +63,7 @@ ttrpg-agent/
 │   ├── skills/                # task-specific operating procedures
 │   ├── conditional-skills/    # surfaced only when configured
 │   ├── prompts/               # canonical slash-prompt bodies
+│   ├── agents/                # sources for the pi-only specialists
 │   ├── chains/                # multi-agent workflow specs
 │   ├── scripts/               # pi launch wrappers
 │   └── state/                 # ignored durable state (Foundry credential)
@@ -71,13 +73,16 @@ ttrpg-agent/
 │   ├── index/                 #   qmd collection config
 │   ├── xdg/qmd/               #   qmd index.sqlite + ~2.2 GB of models
 │   ├── xdg/datalab/           #   ~3.3 GB of surya/Marker models
-│   └── vendor/5etools/        #   pinned 5etools mirror
+│   ├── sessions/              #   recordings and derived data, including irreplaceable archives
+│   ├── craig-stt/             #   local speech models
+│   └── vendor/                #   pinned 5etools and Foundry MCP checkouts
 ├── imports/                   # ignored raw user inputs
 │   ├── books/                 # source PDFs/EPUBs
 │   ├── source-vault/          # optional old vault; treated read-only
 │   └── fvtt-data/             # Foundry exports (the one writable subfolder)
 └── vault/                     # ignored Obsidian workspace
-    ├── notes/                 # active authored campaign/table prep
+    ├── notes/                 # authored prep, played-session records and state
+    ├── transcripts/           # session-ingest render output and two maintained YAML files
     └── library/books/         # generated book-ingest output
 ```
 
@@ -96,10 +101,10 @@ plus vendored checkouts that must survive an index reset — which is why
 | Dependency | Why it is needed | Install notes |
 |---|---|---|
 | Git | clone/fork this repo, vendored checkouts, package git sources | <https://git-scm.com/install> |
-| Node.js + npm | the harness tooling, qmd, JS tools | Node 22+ for qmd (pi itself needs 20.6+); current working machine uses Node 24. Official download or nvm: <https://nodejs.org/en/download> |
+| Node.js + npm | the harness tooling, qmd, JS tools | Use Node 24+ for the pinned 5etools mirror and project tooling. Official download or nvm: <https://nodejs.org/en/download> |
 | **one** agent harness | see [Harness support](#harness-support) | pi: `npm install -g @earendil-works/pi-coding-agent` · Claude Code: <https://claude.com/claude-code> · Codex: <https://developers.openai.com/codex/cli> |
 | qmd | local BM25/vector/hybrid Markdown search | Locked project runtime: `.agents/cli/qmd/install.sh` after cloning; no global install required. |
-| uv | Python tool/project runner and interpreter manager | `curl -LsSf https://astral.sh/uv/install.sh \| sh` or `brew install uv`; docs: <https://docs.astral.sh/uv/getting-started/installation>. Prefer `uv run`/`uv tool` over system Python. |
+| uv | Python tool/project runner and interpreter manager | `curl -LsSf https://astral.sh/uv/install.sh \| sh` or `brew install uv`; docs: <https://docs.astral.sh/uv/getting-started/installation>. Project launchers run each tool against its own lock. |
 | ripgrep / `rg` | fast repo/vault search used by agents | `sudo apt install ripgrep`, `brew install ripgrep`, or winget; docs: <https://ripgrep.dev> |
 | fd | fast file discovery used by humans/agents | `sudo apt install fd-find` on Ubuntu (binary is often `fdfind`), `brew install fd`, or winget; upstream: <https://github.com/sharkdp/fd> |
 | jq | inspect JSON ingest reports and qmd/tool output | `sudo apt install jq`, `brew install jq`, or winget |
@@ -116,10 +121,11 @@ torch/CUDA wheels. `.agents/bin/marker-single` runs it from there.
   (`/login` inside pi). Claude Code: a Claude subscription or API key. Codex: a
   ChatGPT subscription. Auth state lives in your harness's own config, never in
   this repo.
-- **OpenAI API key** — put `OPENAI_API_KEY=...` in `.env` for image generation and optional Marker LLM modes. Normal fast PDF ingest can run with `TTRPG_MARKER_LLM_MODE=no` and no API key.
+- Set `OPENAI_API_KEY` locally only for metered API features. The key is optional for native subscription images, local speech recognition and Marker extraction in `no` mode. With the key present, book follow-ons may still use the API.
 
 ### Optional but useful
 
+- **FFmpeg** for Craig audio processing. Local transcription uses the pinned CUDA environment.
 - **NVIDIA CUDA** for faster qmd/model and Marker workloads. The shell wrapper detects `/usr/local/cuda/bin/nvcc` and sets CUDA-related env vars. CPU fallback is supported.
 - **Obsidian** for browsing/editing `vault/` as a graph.
 - **Foundry VTT + dnd5e system** for live MCP access; the **5e Statblock Importer module** remains optional for paste-based monster imports. Live MCP uses the external `TheStranjer/foundry-vtt-mcp` server and does not require a Foundry-side MCP module.
@@ -134,7 +140,7 @@ These commands assume Linux or WSL2. macOS users can replace apt packages with H
 ```bash
 # 1. System packages
 sudo apt update
-sudo apt install -y git curl build-essential jq ripgrep fd-find
+sudo apt install -y git curl build-essential jq ripgrep fd-find ffmpeg
 
 # Ubuntu/Debian names fd as fdfind. Add fd if needed.
 command -v fd >/dev/null || sudo ln -s "$(command -v fdfind)" /usr/local/bin/fd
@@ -145,7 +151,7 @@ node --version
 npm --version
 
 # 3. ONE harness (pick whichever you use)
-npm install -g @mariozechner/pi-coding-agent    # pi
+npm install -g @earendil-works/pi-coding-agent    # pi
 # ...or install Claude Code / the Codex CLI instead.
 
 # 4. uv (provisions Python for the Python-based tools)
@@ -155,23 +161,33 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 git clone <your-fork-url> ttrpg-agent
 cd ttrpg-agent
 
-# 6. Locked qmd runtime (native backends; models download on first semantic use)
+# 6. Install the locked qmd runtime and the reference mirror when needed
 .agents/cli/qmd/install.sh
+.agents/harness vendor sync 5etools
 ```
 
 Then let the harness script do the mechanical work. It is the same command under
 every harness and installs nothing system-wide:
 
 ```bash
-.agents/harness bootstrap --check     # reports only; installs nothing (it does create the .cache/ and vault/ skeleton)
+.agents/harness bootstrap --check     # probes setup and creates the local skeleton
 .agents/harness bootstrap --apply     # scaffold .env, install per-tool envs, sync adapters
 ```
 
-`--apply` installs the harness's own dependencies, creates each tool's isolated
-environment, scaffolds `.env` from `.env.example`, materializes the cache
-layout, and generates the adapters for whichever harnesses it finds on `PATH`.
-It never installs system packages, and it never pre-downloads the multi-gigabyte
-model sets — those arrive on first use.
+On the first invocation the lifecycle CLI can run `npm ci` for its own
+TOML parser. `--apply` also installs the enabled tool environments from
+their locks, creates a missing `.env` with private permissions and syncs
+all generated adapters if it detects at least one harness. It leaves existing
+`.env` files alone. QMD and 5etools have the explicit install steps above.
+Foundry MCP and Craig can install on first use. Model weights stay deferred.
+
+After pulling an upgrade, use `.agents/harness doctor` to check local vendor
+pins. If an installed checkout is behind or lacks the new pin, run
+`.agents/harness vendor sync 5etools` or
+`.agents/harness vendor sync foundry-vtt-mcp` for the affected checkout.
+Stop the Foundry MCP client before rebuilding it, then reconnect. Rerun
+bootstrap with `--apply` for changed tool locks and the QMD installer for a
+changed QMD lock. Finish with `.agents/harness verify`.
 
 For the conversational version — which explains each `.env` key, offers to
 import an old Obsidian vault, and can fetch the 5etools mirror — start your
@@ -189,21 +205,11 @@ pinned to the project; `pi-isolated.sh` additionally ignores your global
 
 ### Python command policy
 
-Use `uv` for Python execution instead of raw `python`/`python3`, including quick one-off scripts. Add temporary libraries with `--with` rather than installing them globally:
-
-```bash
-uv run --with requests python - <<'PY'
-import requests
-response = requests.get('https://httpbin.org/get')
-print(f"Status Code: {response.status_code}")
-PY
-```
-
-In practice you should not need either: every tool has a hermetic entrypoint at
-`.agents/bin/<tool>` that applies the environment contract and then runs the
-tool out of its own isolated environment. Use those. A bare `qmd` or
-`marker_single` runs *outside* the contract and scatters multi-gigabyte model
-caches into `~/.cache/`.
+Run the commands under `.agents/bin/` from the repository root. They set the
+project paths and caches before starting each tool. Python launchers check
+their committed locks. For development, source `.agents/env.sh`, run
+`uv sync --locked --project .agents/cli/<tool>` and run the test executable
+in that project's `.venv/bin/`. See [the maintainer guide](.agents/README.md).
 
 ### Bootstrap smoke checks
 
@@ -225,7 +231,8 @@ Expected qmd shape:
 
 - `notes` → `vault/notes/`
 - `books` → `vault/library/books/`
-- `archive` → `imports/source-vault/` and marked excluded by default
+- `archive` → `imports/source-vault/` and excluded by default
+- `transcripts` → `vault/transcripts/` and excluded by default
 
 ---
 
@@ -234,11 +241,13 @@ Expected qmd shape:
 ### Add reference data
 
 ```bash
-mkdir -p imports/books imports/source-vault
-cp ~/Downloads/My-Adventure.pdf imports/books/
-# optional old vault; this is read-only by project policy
-rsync -a ~/Documents/OldVault/ imports/source-vault/
+mkdir -p imports/books
+cp -n ~/Downloads/My-Adventure.pdf imports/books/
 ```
+
+For an optional legacy vault, stage a copy in an empty `imports/source-vault/`.
+Exclude Git, Obsidian settings, trash and caches. Preserve any existing archive.
+Agents treat the staged files as read-only.
 
 ### Ingest a PDF book
 
@@ -248,12 +257,15 @@ Just describe the intent (the agent loads the `ttrpg-import-book-pdf` skill on i
 ingest imports/books/My-Adventure.pdf
 ```
 
-Or run the CLI directly. With `OPENAI_API_KEY` set, follow the ordered `next_steps` returned in the JSON output (classify-system, summarize, tag, qmd refresh):
+Run the CLI and follow the returned `next_steps` in order. With an API key the plan can include metered classification, summarization and tagging before the qmd refresh.
 
 ```bash
 .agents/bin/book-ingest --json imports/books/My-Adventure.pdf
-qmd update && qmd embed
 ```
+
+### Process a recorded session
+
+Start with `.agents/bin/session-ingest doctor --json`. The `plan` command supplies the Craig transcription command. Follow the ordered `next_steps` through adoption, QA, rendering and any authorized follow-ons. Use `.agents/bin/session-ingest view` to read the structured result. The agent drafts the played-session chronicle, resolves owner questions in chat, checks it and freezes it. See [session-ingest](.agents/cli/session-ingest/README.md) and [the chronicle skill](.agents/skills/ttrpg-session-chronicle/SKILL.md).
 
 ### Search your prep/library
 
@@ -280,10 +292,10 @@ absence of content.
 /npc a suspicious river toll collector
 /readaloud the party finds a candlelit pit in the forest
 /illustrate original token portrait for a moss-covered undead charcoal burner
-/run-chain creative-brainstorm -- Create five structurally distinct complications for this alliance; context: ...
+Use creative-brainstorm to propose five distinct complications for this alliance.
 ```
 
-The creative-brainstorm chain only generates and curates possibilities. Include all relevant context and constraints in its brief; the main agent handles retrieval, validation, and implementation. Image generation is metered and should only happen on explicit request.
+The creative-brainstorm chain only generates and curates possibilities. Include all relevant context and constraints in its brief; the main agent handles retrieval, validation, and implementation. Generate images only on explicit request. Prefer native subscription tools and ask before any unrequested API fallback.
 
 ---
 
@@ -300,9 +312,8 @@ gap has a stated workaround.
 | Slash prompts | `.pi/prompts/` | `.claude/commands/` | ❌ user scope only |
 | Project MCP config | `.mcp.json` + `.pi/mcp.json` | `.mcp.json` + `enabledMcpjsonServers` | generated `.codex/config.toml` |
 | Project hooks | extensions | `.claude/settings.json` | ❌ no project scope (user-scope `~/.codex/hooks.json` exists) |
-| Bare `qmd …` in a tool shell | ✅ | ✅ | ❌ functions don't cross |
 | Tools via `.agents/bin/*` | ✅ | ✅ | ✅ |
-| Parallel multi-agent | chain runner | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
+| Parallel multi-agent | pi-subagents scripted workflow | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
 | MCP server lifecycle | `mcp({...})` | restart session if no lifecycle control is exposed | restart session if no lifecycle control is exposed |
 
 ### Known gaps and what to do about them
@@ -322,13 +333,10 @@ gap has a stated workaround.
 - **Codex gets no shell functions**, only inherited environment variables (via
   the `.agents/bin/codex` launcher). A bare `qmd` will not work there. Use
   `.agents/bin/qmd`, which is what the skills tell you to do anyway.
-- **pi needs project trust**, and `-p` (non-interactive) needs `--approve`.
-- **pi 0.83 ignores `shellCommandPrefix` in `-p` mode** (verified: even a bare
-  `export PROBE=1` prefix does not reach the bash tool). So a *headless* pi run
-  gets no Tier 2 at all, and a bare `qmd` there will build an index in
-  `~/.cache/qmd` instead of the project. This is precisely why Tier 2 is
-  declared non-load-bearing: `.agents/bin/qmd` works in every mode, and every
-  skill references it. Interactive pi still applies the prefix.
+- **Pi needs project trust.** Use `--approve` only for a trusted checkout.
+  The MCP adapter can require separate interactive approval for the project
+  server. Do not blanket-approve unrelated servers.
+- Headless and interactive shells can differ. Use `.agents/bin/qmd` in both.
 - **Claude Code drops `.mcp.json` entries without `"type": "stdio"`** — the
   generator always emits it; `verify` asserts it.
 - **Native-Windows clones break the `.claude/skills/` symlinks.** Use WSL, or
@@ -359,7 +367,21 @@ Current project defaults:
   - `pi-prompt-template-model` for richer prompt-template support.
   - `pi-mcp-adapter` for MCP gateway support.
 - Built-in subagents are disabled except the configured delegate path; project subagents live in `.pi/agents/`.
-- `shellCommandPrefix` sources `.agents/env.sh`, so pi bash commands automatically use project-local qmd state and project `.env` values.
+- `shellCommandPrefix` supplies the environment in supported pi shells.
+- The project uses the lazy MCP adapter and disables Pi's duplicate built-in MCP extension locally. The adapter may also set a default in the agent's user settings on first use. Check `pi config` if you want the built-in provider in other projects.
+
+Install the exact project extension versions after cloning or pulling updated pins.
+Run from the root of a trusted checkout. This only targets local packages.
+
+```bash
+for src in $(jq -r '.packages[].source' .pi/settings.json); do
+  .agents/bin/pi install "$src" --local --approve
+done
+.agents/bin/pi list
+```
+
+Update versioned sources in `.pi/settings.json` deliberately. Pi skips pinned
+sources during a general extension update.
 
 Do not put secrets in `.pi/settings.json`.
 
@@ -369,10 +391,10 @@ Copy `.env.example` to `.env`. `.env` is ignored. Important keys:
 
 | Key | Used by | Notes |
 |---|---|---|
-| `OPENAI_API_KEY` | `generate_image` tool, `book-ingest --llm ...` | Required for image generation and any non-`no` Marker LLM mode |
-| `TTRPG_IMAGE_MODEL` | image generation | Default `gpt-image-1` |
+| `OPENAI_API_KEY` | Paid image, book and session operations | Not needed for subscription generation or offline placement |
+| `TTRPG_IMAGE_MODEL` | Images API only | Default `gpt-image-2.6-sunburst`. Check old local overrides before using the API. |
 | `TTRPG_IMAGE_SIZE` | image generation | `1024x1024`, `1536x1024`, `1024x1536`, etc. |
-| `TTRPG_IMAGE_QUALITY` | image generation | `auto`, `low`, `high` depending on model/account |
+| `TTRPG_IMAGE_QUALITY` | Images API only | `max` by default. This prioritizes detail and can increase API costs. |
 | `TTRPG_IMAGE_OUTPUT_FORMAT` | image generation | `png`, `jpeg`, or `webp`; default `png` |
 | `TTRPG_IMAGE_OUTPUT_DIR` | image generation | Must stay under `vault/notes/images` |
 | `TTRPG_MARKER_LLM_MODE` | book ingest | `no`, `images-only`, `text-only`, `all` |
@@ -392,7 +414,7 @@ Copy `.env.example` to `.env`. `.env` is ignored. Important keys:
 ### `.agents/env.sh` — the environment contract
 
 The single canonical definition of the project shell environment, shared by
-every harness. Exports the `TTRPG_*` paths, sources `.env`, forces every cache
+every harness. Exports the `TTRPG_*` paths, parses `.env` as data, forces every cache
 project-local under `.cache/`, sets the CUDA/qmd fallback vars, creates the
 directory skeleton, and defines the `qmd`/`qmd-cpu` shell functions with lazy
 collection provisioning and a CUDA→CPU retry.
@@ -413,7 +435,7 @@ unaffected either way: every `.agents/bin/*` has a bash shebang.
 ### `.agents/scripts/` (pi only)
 
 - `pi-launch.sh` — normal launcher; keeps your global pi config but localizes qmd.
-- `pi-isolated.sh` — full pi isolation via `PI_CODING_AGENT_DIR=.pi-home`.
+- `pi-isolated.sh` keeps Pi settings, login and sessions in `.pi-home`. The process still inherits host tools and environment variables.
 - `qmd-init.sh` — thin `qmd update` helper with the environment contract applied.
 
 ---
@@ -425,22 +447,23 @@ Tracked by git:
 - `README.md`, `AGENTS.md`, `.env.example`, `.gitignore`
 - **`.agents/`** — the canonical toolchain: `env.sh`, `manifest.toml`, `harness`,
   `harness-lib/`, `bin/`, `cli/` source + tests + lockfiles + READMEs, `skills/`,
-  `conditional-skills/`, `prompts/`, `chains/`, `scripts/`
+  `conditional-skills/`, `prompts/`, `agents/`, `chains/`, `scripts/`
 - Generated adapters, tracked so a clone works before the first `sync`:
   `CLAUDE.md`, `.mcp.json`, `.codex/config.toml`, `.claude/commands/`, `.claude/settings.json`,
   `.claude/skills/` symlinks, `.claude/workflows/`, `.pi/prompts/`,
-  `.pi/agents/`, `.pi/chains/`
+  `.pi/agents/`, `.pi/workflows/`
 - Hand-authored harness config: `.pi/settings.json`, `.pi/mcp.json`, `.pi/extensions/`
 
 Ignored/local:
 
 - `.env`, `.env.*` except `.env.example`
 - `vault/` — Obsidian vault, active campaign notes, generated images, ingested book output. This may be a real local directory or a symlink to a Windows-accessible vault.
-- `imports/` — source PDFs, legacy vault, Foundry exports, 5etools clone, and other local inputs.
+- `imports/` — source PDFs, legacy vault, Foundry exports and other local inputs.
 - `.cache/` — the single cache root: qmd index and collection config
   (rebuildable), ~5.5 GB of qmd/surya model weights, HuggingFace/torch/uv/npm
   caches, and pinned vendor checkouts (expensive; must survive an index reset)
-- `.agents/state/` — durable agent state, currently the Foundry GM credential.
+- `.cache/sessions/` — original Craig archives and per-session records. Preserve promoted datasets even in `scratch/`.
+- `.agents/state/` — durable agent state, including the Foundry credential and optional Craig config.
   Not a cache and never a cleanup target.
 - `.agents/node_modules/`, `.agents/cli/*/.venv`, `.agents/cli/*/node_modules`
 - `.trash/`, test caches
@@ -466,6 +489,9 @@ A fresh clone intentionally ships no campaign/reference data. The local data fol
 - `.cache/vendor/5etools/` — optional local 5etools mirror clone.
 - `vault/notes/` — active authored campaign/table prep.
 - `vault/notes/images/` — generated image assets and adjacent asset notes.
+- `vault/notes/sessions/` — append-only records of played sessions.
+- `vault/notes/state/` — projections rebuilt from the chronicle.
+- `vault/transcripts/` — rendered transcripts with `_speakers.yaml` and `_lexicon.yaml` maintained separately.
 - `vault/library/books/` — generated Markdown output from book ingestion.
 
 The shell wrapper/qmd setup recreates the expected structure with `mkdir -p`, and `/bootstrap` can populate optional inputs you choose.
@@ -481,7 +507,7 @@ Skills are procedural reference files the agent loads when a task matches. Curre
   - `ttrpg-rules-5etools-native` — direct JS/native 5etools spelunking for classes, feats, backgrounds, schema details, and unsupported records.
   - `ttrpg-rules-osr-to-5e` — OSR/OSE/BX/AD&D monster/trap/mechanic conversion judgment.
 - **Search/research**
-  - `ttrpg-library-search` — qmd search over `books`, `notes`, and optional `archive`, with optional `vault_frontmatter` metadata scouting.
+  - `ttrpg-library-search` — qmd search over `books` and `notes`, with explicit `archive` and `transcripts` collections, with optional `vault_frontmatter` metadata scouting.
   - `ttrpg-research-web` — outside-web inspiration/research with citations.
 - **Vault authoring**
   - `ttrpg-vault-authoring` — placement, file boundaries, stubs, graph/link policy.
@@ -492,6 +518,9 @@ Skills are procedural reference files the agent loads when a task matches. Curre
   - `ttrpg-tag-book-manual` — agent-driven manual tag fallback when `OPENAI_API_KEY` is absent or for per-chapter overrides.
   - `ttrpg-import-raw-pdf` — one-off raw Marker conversion/debugging.
   - `ttrpg-import-archive-vault` — safe promotion of selected old-vault notes.
+- **Recorded play**
+  - `ttrpg-session-ingest` — Craig transcription, QA, glossary, recaps and record inspection.
+  - `ttrpg-session-chronicle` — owner review, played-session records, retcons and projections.
 - **Foundry**
   - `ttrpg-foundry-statblock-importer` — plain WotC-style statblock importer formatting.
   - `ttrpg-foundry-enrichers` — Foundry dnd5e text enrichers for journals/items/actor descriptions.
@@ -518,7 +547,7 @@ Skills are procedural reference files the agent loads when a task matches. Curre
 
 Canonical prompt bodies live in `.agents/prompts/`. Each harness gets its own
 generated form: `.pi/prompts/` (body concatenated + pi frontmatter) and
-`.claude/commands/` (`@`-import + a skill-preload preamble). Invoke with `/name`
+`.claude/commands/` (inline body, argument translation and skill preamble where applicable). Invoke with `/name`
 in pi and Claude Code.
 
 **Codex has no project slash prompts** — user scope only. Under Codex, name the
@@ -535,7 +564,7 @@ type after the request rather than `$ARGUMENTS`.
 | `/foundry-monster` | Normalize an existing statblock for Foundry importer paste. |
 | `/npc` | Fast NPC sketch, with optional save to vault. |
 | `/readaloud` | Boxed text plus DM notes, saved when reusable. |
-| `/illustrate` | Generate one OpenAI image asset only on explicit request. |
+| `/illustrate` | Use native subscription images when available and save the image plus its asset note. |
 | `/cleanup` | Safe destructive cleanup flow with scope/dry-run/confirmation. |
 
 ---
@@ -547,12 +576,12 @@ through different creative lenses, then passes their structured candidates to an
 isolated curator. `creative-ideator` and `creative-curator` are internal stages,
 not standalone workflows. It is defined once in
 `.agents/chains/creative-brainstorm/spec.json` — including both agent
-personas — and generated into `.pi/chains/` + `.pi/agents/` for pi and
+personas — and generated into `.pi/workflows/` + `.pi/agents/` for pi and
 `.claude/workflows/creative-brainstorm.js` for Claude Code. Under Codex, follow
 the skill's native-collaboration path when those tools are exposed, or its inline
 fallback. Inline passes cannot guarantee context isolation.
 
-**pi only.** These named definitions live in `.pi/agents/`. Other harnesses use
+**pi only.** The specialist definitions in `.agents/agents/` generate `.pi/agents/` adapters. Other harnesses use
 the relevant skill inline or in an available, scoped native subagent. Nothing
 downstream depends on a subagent having run.
 
@@ -594,7 +623,7 @@ Actions:
 - `find` — return files matching simple predicates (`exists`, `missing`, `equals`, `contains`, `matches`, `gte`, `lte`).
 - `inspect` — show one file's frontmatter, title, qmd URI, page range, and optional short preview.
 
-It does not search body prose, infer metadata, maintain an index/cache, or write files. Agents use it as an optional metadata/facet scout before qmd/read evidence when broad scope is unclear. The local `yaml` dependency gives full YAML parsing; run `npm install --prefix .agents/cli/vault-frontmatter` after clone or via `/bootstrap`. Full contract and examples are in `.agents/cli/vault-frontmatter/README.md`.
+It does not search body prose, infer metadata, maintain an index/cache, or write files. Agents use it as an optional metadata/facet scout before qmd/read evidence when broad scope is unclear. The local `yaml` dependency gives full YAML parsing; install it through `.agents/harness bootstrap --apply`. Full contract and examples are in `.agents/cli/vault-frontmatter/README.md`.
 
 ### `.agents/cli/book-ingest`
 
@@ -608,7 +637,7 @@ A uv-managed Python CLI that converts PDFs into sectioned Markdown and drives th
 Highlights:
 
 - Calls Marker through its Python SDK in-process; no subprocess cache/log tree.
-- Plans sections from Marker's table of contents, falling back to structural Markdown headings.
+- Plans sections from PDF bookmarks, linked Markdown contents, Marker metadata or Markdown headings, in that order. If none yield sections, the book stays in one piece.
 - Writes `vault/library/books/<slug>/__<slug>.md` overview, chapter files, copied images, and sidecars under `<slug>/.ingest/` (`provenance.json`, `report.json`).
 - Skips unchanged re-ingests by source hash; pinned to Python 3.12 for the known-good Marker/PyTorch/CUDA stack.
 - Supports `--llm no|images-only|text-only|all` and emits ordered `next_steps` (classify-system, summarize, tag, qmd refresh) when `OPENAI_API_KEY` is configured.
@@ -616,15 +645,23 @@ Highlights:
 
 ### `.agents/cli/image-gen`
 
-A Pi extension exposing the `generate_image` tool. Called as a typed tool under pi; as `.agents/bin/generate-image` everywhere else:
+For an explicit illustration, first check whether the active harness offers
+generation through the user's plan. Codex can expose `image_gen.imagegen` with
+ChatGPT sign-in. Native generation may count toward subscription usage.
+Keep the final prompt and place the selected file with its Markdown record.
 
-```text
-generate_image({
-  subject: "Original fantasy portrait of a tired dwarf cartographer, no text, no watermark.",
-})
+```bash
+.agents/bin/generate-image --native-file "$image" --native-tool image_gen.imagegen --subject="$prompt"
 ```
 
-It writes `vault/notes/images/<slug>-<hash>.png` and an adjacent `.md` asset note containing frontmatter, prompt, params, sanitized response metadata, adoption notes, and connections. No npm dependencies; tests run via `node --test .agents/cli/image-gen/*.test.js`.
+This placement step works offline. Without native input, both the CLI and
+Pi's project `generate_image` tool are paid Images API clients. Use that
+route only by explicit request or approval. Check `--dry-run` for the
+effective model and quality. The API defaults to `gpt-image-2.6-sunburst`
+at `max`. For the older `gpt-image-2`, specify `--quality high` when your
+environment selects `max`. Both paths produce a matching
+image and Markdown note under `vault/notes/images/`. See
+[image-gen](.agents/cli/image-gen/README.md) for metadata and manual placement.
 
 ### `.agents/cli/vault-sync`
 
@@ -643,7 +680,7 @@ It never decides meaning or destination. The LLM chooses placement, then edits t
 
 The project supports three separate Foundry workflows:
 
-1. **Live MCP world access** — `.mcp.json`, `.pi/mcp.json`, and `.codex/config.toml` launch `.agents/bin/foundry-mcp`, which connects as a dedicated Foundry user. See [`.agents/cli/foundry-mcp/README.md`](.agents/cli/foundry-mcp/README.md). Run `.agents/cli/foundry-mcp/smoke-test.sh` for an end-to-end read-only validation.
+1. **Live MCP world access** — `.mcp.json`, `.pi/mcp.json`, and `.codex/config.toml` launch `.agents/bin/foundry-mcp`, which connects as a dedicated Foundry user. See [`.agents/cli/foundry-mcp/README.md`](.agents/cli/foundry-mcp/README.md). The pinned server provides paginated `get_documents` and single-record `get_document`. With an active world outside play, run `.agents/cli/foundry-mcp/smoke-test.sh --reconnect` to test reads and reconnect without changing documents.
 2. **Importer statblock** — plain WotC-style prose for the 5e Statblock Importer. No Foundry enrichers inside the import block.
 3. **Post-import prose** — Foundry dnd5e enrichers for actor/item/journal descriptions, clickable saves/checks/damage, references, and notes.
 
@@ -688,7 +725,7 @@ To update a pinned upstream checkout:
 
 ```bash
 .agents/harness vendor status
-.agents/harness vendor update 5etools v2.29.0
+.agents/harness vendor update 5etools "$reviewed_tag"
 .agents/harness vendor sync 5etools
 ```
 
@@ -710,7 +747,7 @@ The intended customization loop is simple:
 Examples:
 
 ```text
-Make a new /session-prep prompt that creates a three-scene prep note under vault/notes/sessions/.
+Make a new /session-prep prompt that creates a three-scene prep note under vault/notes/campaign/arcs/<arc>/.
 
 Add a skill for my homebrew hexcrawl procedures and make future travel prep use it.
 
@@ -753,8 +790,8 @@ Then `/reload` inside pi, or restart your Claude Code / Codex session.
 
 ## Source links for external installs
 
-- pi coding agent: <https://github.com/badlogic/pi-mono>
-- pi npm package: <https://www.npmjs.com/package/@mariozechner/pi-coding-agent>
+- pi coding agent: <https://github.com/earendil-works/pi>
+- pi npm package: <https://www.npmjs.com/package/@earendil-works/pi-coding-agent>
 - qmd: <https://github.com/tobi/qmd>
 - qmd npm package: <https://www.npmjs.com/package/@tobilu/qmd>
 - uv install docs: <https://docs.astral.sh/uv/getting-started/installation>

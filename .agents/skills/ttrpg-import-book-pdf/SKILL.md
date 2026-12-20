@@ -38,7 +38,7 @@ steps; don't second-guess what's emitted.
    `review_findings` summary or a runnable `command`.
 4. Stop only on `status: failed` or unusable output. Continue on `review`; surface
    findings to the user.
-5. Final `.agents/bin/qmd update && .agents/bin/qmd embed` is always emitted last.
+5. Run `.agents/bin/qmd update && .agents/bin/qmd embed` when emitted last.
 
 ## What `next_steps` contains
 
@@ -50,8 +50,8 @@ The CLI's emission rule is binary, by `OPENAI_API_KEY` presence:
 | ❌ | `.agents/bin/qmd update && .agents/bin/qmd embed` only |
 
 `review_findings` is prepended only when the report has structural findings.
-Metered follow-ons are all-or-nothing: with a key, every metered step runs; no
-agent decisions in the happy path.
+With a key, follow the emitted metered commands in order. `--llm no` turns
+off API calls during conversion only. It does not suppress follow-on commands.
 
 When the key is absent and the user still wants tags, load
 **`ttrpg-tag-book-manual`** and best-effort tag chapter-by-chapter via

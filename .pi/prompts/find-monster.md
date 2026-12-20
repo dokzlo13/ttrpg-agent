@@ -12,7 +12,8 @@ skill: ttrpg-rules-5etools-query
 
 The user is looking for a monster. Resolve it efficiently:
 
-1. **Try `query_5etools` first.**
+1. **Use `ttrpg-rules-5etools-query` first.** If the native tool is available,
+   call it with the requested name and edition.
    ```
    query_5etools({
      entityType: "creature",
@@ -20,19 +21,26 @@ The user is looking for a monster. Resolve it efficiently:
      output: "markdown"
    })
    ```
-   If 2024 matters, set `preferRuleset: "2024"`; otherwise use `"either"`
-   and offer to compare if both lines of material matter.
+   The equivalent CLI command works on all harnesses.
+
+   ```bash
+   .agents/bin/query-5etools --entity-type creature --name "<name>" --output markdown
+   ```
+
+   Set `preferRuleset` (`--prefer-ruleset`) to `2014` or `2024` if specified.
+   Otherwise use `either`. Distinguish an unavailable mirror from an empty result.
 
 2. **If that returns nothing**, broaden to a partial-name pass with `output: "summary"`.
 
-3. **Still nothing? Fall back to qmd** across the books collection:
+3. **Still nothing?** Load `ttrpg-vault-navigation` and `ttrpg-library-search`,
+   then search the books collection.
    ```
    .agents/bin/qmd search "<name>" -c books
    ```
    If hits, `.agents/bin/qmd get <id>` the most likely one and present it.
 
 4. **For "where is X discussed across all my books"** — that's a prose lookup.
-   Skip step 1 entirely and go to qmd. Use this prompt only when the user
+   Start at step 3. Use this prompt only when the user
    wants the actual statblock or canonical record.
 
 5. **Output**:

@@ -16,9 +16,11 @@ Convert the user's monster using this order of operations:
    for the import block shape and `ttrpg-foundry-enrichers` for any optional
    post-import notes.
    - pasted text beats memory
-   - if the user points to a vault/book file, read that exact section first
+   - first load `ttrpg-vault-navigation` for any vault or book file, then read the exact section
 
 2. **Prefer an existing 5e creature.**
+   Benchmark against local records using `ttrpg-rules-5etools-query` and
+   `query_5etools` or `.agents/bin/query-5etools`.
    Try in order:
    - direct replacement
    - close analogue with changes
@@ -29,12 +31,12 @@ Convert the user's monster using this order of operations:
    - party level
    - difficulty: chump / standard / tough / boss
 
-4. **Write the result to the vault.** Use `ttrpg-vault-authoring` first; usually this is `vault/notes/mechanics/monsters/<slug>.md`. Include wikilinks to the source book/chapter, related monsters, locations, or factions when known.
+4. **Save the result unless the user requested chat only.** Follow `ttrpg-vault-navigation` and `ttrpg-vault-authoring`. Use `vault/notes/mechanics/monsters/<slug>.md` by default. Include frontmatter, body wikilinks and `## Connections` for relevant sources, monsters, locations or factions.
 
 5. **Respond in this shape:**
 
-```markdown
-Reasoning:
+````markdown
+Conversion summary
 - direct replacement / analogue / rebuild
 - target CR and why
 - major changes
@@ -47,7 +49,7 @@ Import Statblock:
 Post-Import Foundry Notes:
 - only if useful
 - use enrichers here, not inside the import block
-```
+````
 
 6. **Inside the main import block:**
    - use plain text only

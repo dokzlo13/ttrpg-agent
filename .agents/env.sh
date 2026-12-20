@@ -109,7 +109,7 @@ fi
 
 # --- one cache root, forced project-local -----------------------------------
 # .cache/
-# |-- index/     QMD_CONFIG_DIR   qmd index.yml + index.sqlite (rebuildable)
+# |-- index/     QMD_CONFIG_DIR   qmd index.yml (rebuildable)
 # |-- xdg/       XDG_CACHE_HOME
 # |   |-- qmd/models/   qmd GGUFs            ~2.2 GB  (expensive)
 # |   `-- datalab/      surya/marker models  ~3.3 GB  (expensive)
@@ -176,12 +176,10 @@ export CRAIG_STT_CACHE_DIR="$TTRPG_CACHE_DIR/craig-stt"
 # policy. It lives under the vendor root, and everything reaches it through
 # this variable rather than a hardcoded path.
 export TTRPG_5ETOOLS_DIR="$TTRPG_VENDOR_DIR/5etools"
-# Unconditional, like every other path var. With `:-` these leaked between
-# checkouts: source repo A's env.sh then repo B's, and B kept pointing at A's
-# vendor dir — after which install.sh's `rm -rf "$UPSTREAM_DIR"` would delete
-# A's checkout. They also ride into every Codex tool shell via inherit="all".
+# Pin this path to the checkout even when the parent shell has sourced a
+# different repository's env.sh.
 export FOUNDRY_MCP_UPSTREAM_DIR="$TTRPG_VENDOR_DIR/foundry-vtt-mcp"
-# The Foundry GM credential is durable state, not a cache: it must survive every
+# The Foundry credential is durable state, not a cache: it must survive every
 # cleanup scope, so it lives in .agents/state/ rather than under .cache/.
 export FOUNDRY_CREDENTIALS="$TTRPG_STATE_DIR/foundry-credentials.json"
 
@@ -322,7 +320,13 @@ _ttrpg_qmd_exec() {
       "$TTRPG_ROOT" >&2
     return 127
   fi
-  "$TTRPG_QMD_BIN" "$@"
+  # QMD accepts INDEX_PATH ahead of XDG_CACHE_HOME. Do not let a parent
+  # shell's index override redirect this project's reads or writes.
+  if [ "${TTRPG_ALLOW_HOST_CACHES:-0}" = 1 ]; then
+    "$TTRPG_QMD_BIN" "$@"
+  else
+    env -u INDEX_PATH "$TTRPG_QMD_BIN" "$@"
+  fi
 }
 
 _ttrpg_qmd_collection_path() {

@@ -6,7 +6,7 @@
 # `pi` start behave identically regardless of cwd, and localizes qmd for direct
 # use in the terminal you launched from.
 #
-# For *full* isolation that ignores the user's global ~/.pi/agent/, use
+# To keep Pi's configuration and sessions separate from ~/.pi/agent/, use
 # .agents/scripts/pi-isolated.sh instead.
 set -uo pipefail
 
@@ -29,8 +29,15 @@ export TTRPG_ROOT
 # A tool must never emit env.sh's KEY=VALUE dump on its own stdout; on
 # .agents/bin/foundry-mcp that would corrupt the MCP JSON-RPC stream.
 unset TTRPG_ENV_DUMP
+# The isolated launcher chooses the agent directory before delegating here.
+# An inherited choice must win over a conflicting project dotenv assignment.
+_ttrpg_pi_dir="${PI_CODING_AGENT_DIR:-}"
 # shellcheck disable=SC1091
-source "$TTRPG_ROOT/.agents/env.sh"
+source "$TTRPG_ROOT/.agents/env.sh" || exit 1
+if [[ -n "$_ttrpg_pi_dir" ]]; then
+  export PI_CODING_AGENT_DIR="$_ttrpg_pi_dir"
+fi
+unset _ttrpg_pi_dir
 cd "$TTRPG_ROOT" || exit 1
 
 real_bin="$(_ttrpg_resolve_real_bin pi || true)"

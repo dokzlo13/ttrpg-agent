@@ -28,6 +28,10 @@ SESSION_ID_RE = re.compile(r"^(?P<date>\d{4}-\d{2}-\d{2})(?:-(?P<suffix>[a-z0-9]
 
 SESSION_JSON = "session.json"
 PROVENANCE_JSON = "provenance.json"
+WSL_NOTE = (
+    "Freeing space inside WSL may leave the Windows VHDX size unchanged. "
+    "Measure Windows space separately and leave any manual compaction to the owner."
+)
 
 
 def parse_session_id(session_id: str) -> tuple[str, str | None]:

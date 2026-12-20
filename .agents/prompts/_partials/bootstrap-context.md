@@ -1,133 +1,83 @@
 # Bootstrap domain context
 
-Fragment loaded by the `/bootstrap` prompt. Not a command in its own right —
-`_partials/` is exempt from prompt generation.
+This fragment supports the canonical `/bootstrap` prompt on all harnesses.
+Use `.agents/harness bootstrap` for prerequisite checks and setup. Explain
+only the features relevant to the user's request. Work through unresolved
+choices one at a time and preserve earlier decisions.
 
-This holds the parts of first-run setup that are about *this project's domain*:
-what each `.env` key means, which optional data sources exist, and the
-copyright/5etools posture. The mechanical work — probing prerequisites,
-installing per-tool environments, materializing the cache layout, reporting
-lazily-fetched artifacts — lives in `.agents/harness bootstrap` and is shared
-by every harness.
+## Configuration
 
-## 3. Explain usage concepts
+Use `.env.example` for supported keys and defaults. Bootstrap creates a missing
+`.env`. Preserve existing settings and comments. Apply approved non-secret
+changes with precise edits using simple `KEY=value` syntax. The launchers
+parse this file without shell expansion. Values set in the file can override
+inherited values. Never run `source .env`, print the environment, or request
+a key, password or recording URL containing credentials for a setup test.
+Have the user store credentials locally. Keep `.env` private and untracked.
 
-Briefly explain:
+### Marker
 
-- `vault/` is the local Obsidian workspace. Open this folder in Obsidian; active authored prep goes under `vault/notes/`.
-- `imports/books/` stores source PDFs/EPUBs. The `ttrpg-import-book-pdf` skill (or this bootstrap) turns them into generated Markdown under `vault/library/books/`.
-- `imports/source-vault/` is an optional read-only copy of an existing/old Obsidian vault. The agent searches it only when asked and copies selected notes into `vault/notes/` on demand.
-- `.cache/vendor/5etools/` is an optional local 5etools mirror for canonical creature/spell/item lookups.
-- `qmd` indexes notes/books/archive locally. Empty optional folders are OK.
+Leave `TTRPG_MARKER_DEVICE=auto` and batch sizes blank unless the user
+wants local tuning. On CUDA, an initial batch preset for layout, detection,
+recognition and table recognition is 8/8/128/8. With limited VRAM, try
+4/4/64/4 or the automatic sizes. On Apple Silicon use MPS when supported.
+CPU is also an option.
 
-## 4. Configure `.env` one subsection at a time
+### OpenAI-backed features
 
-Do **not** ask all configuration questions at once. Iterate through the subsections below in order. For each subsection:
+Explain the costs before enabling metered work. `OPENAI_API_KEY` enables
+paid Images API generation, book follow-ons and the language-model stages of
+session processing. Local Marker extraction works without the key.
 
-1. Ask only that subsection's short question(s).
-2. Wait for the user's answer.
-3. Update `.env` immediately if the user approved a change.
-4. Summarize what changed or what was skipped.
-5. Then proceed to the next subsection.
+- For `TTRPG_MARKER_LLM_MODE`, `no` uses local extraction. `images-only`
+  adds captions. `text-only` adds text cleanup. `all` does both. Text
+  cleanup can involve many requests. The book CLI can emit metered follow-ons
+  even with Marker LLM mode set to `no`.
+- Prefer subscription-backed native generation when the current harness and
+  account support it. Native file placement needs no key. The project's
+  generator uses the metered API unless given a native file or a dry run.
+  Use `ttrpg-create-image-gen` and never generate just to test setup.
+- For recorded sessions, explain the local Craig transcription runtime and
+  the separate post-processing stages. Use `ttrpg-session-ingest` for
+  actual recordings. Keep per-recording credentials out of `.env`.
 
-Subsections:
+### Optional integrations
 
-### 4A. Marker local performance
+- **Foundry VTT.** Follow `ttrpg-foundry-mcp` if live access is requested.
+  Use a dedicated Assistant GM and the configured HTTPS endpoint. A
+  connection test authenticates a real user, so keep it out of active play.
+- **Web research.** Check which tools the current harness exposes. For pi,
+  `.agents/bin/pi` loads the project's environment before launch. Configure
+  only the local keys the selected provider needs. Existing shell credentials
+  can stay in the shell.
 
-Propose the best reliable `TTRPG_MARKER_DEVICE` and batch config from detected hardware, then ask whether to apply it.
+## Optional data sources
 
-- If CUDA is available: recommend `TTRPG_MARKER_DEVICE=cuda` and batch preset `layout=8`, `detection=8`, `recognition=128`, `table_rec=8` as a stable fast default. If VRAM is under 8 GB, recommend `4/4/64/4` or blank batch sizes. If VRAM is 16+ GB, say the stable default is still `8/8/128/8`, and optionally offer a later benchmark before raising it.
-- If Apple Silicon/MPS appears available: recommend `TTRPG_MARKER_DEVICE=mps` and blank batch sizes.
-- Otherwise recommend `TTRPG_MARKER_DEVICE=auto` or `cpu` and blank batch sizes.
+Load `ttrpg-vault-navigation` before using the vault, imports or qmd.
+`vault/` is the Obsidian workspace. Normal table prep belongs in
+`vault/notes/`. Ingested books and rendered transcripts have their own
+writers. The default qmd collections are `books` and `notes`. Request
+`archive` and `transcripts` explicitly when needed.
 
-### 4B. OpenAI API-backed features
+### Existing Obsidian vault
 
-Ask whether to enable image generation and/or Marker LLM cleanup/captions. Explain that these are metered. If yes, ask whether `OPENAI_API_KEY` is already in the environment or should be pasted/stored in `.env`. Never print the key.
-
-### 4C. Marker LLM mode
-
-Ask for Marker LLM mode only after 4B is settled. Choose `no`, `images-only`, `text-only`, or `all`.
-
-- Recommend `no` for fastest/free local ingest.
-- Recommend `images-only` if they have an OpenAI key and want searchable figure/map captions at moderate cost.
-- Warn that `text-only`/`all` can make hundreds/thousands of calls on large books.
-
-### 4D. Web research keys
-
-Explain that `.agents/env.sh` sources `.env` before pi starts, so project `.env` can provide web keys to pi-web-access. Ask whether to configure web research keys in `.env`. If system-level env vars already exist, offer to mirror them into `.env` without displaying values. Ask only for keys the user wants to configure now: `EXA_API_KEY`, `PERPLEXITY_API_KEY`, and/or `GEMINI_API_KEY`. Leaving them blank is OK if Exa MCP, Gemini Web/browser login, or global `~/.pi/web-search.json` handles web access.
-
-### 4E. Default image settings
-
-Only if image generation is enabled, ask whether to keep defaults: `gpt-image-1`, `1024x1024`, `auto`, `png`, output under `vault/notes/images`. Apply defaults unless the user wants changes.
-
-When applying any subsection, create `.env` from `.env.example` if needed and update only the selected keys. Use a small script or precise edits. Preserve unrelated lines and comments. Never display secret values.
-
-Safe script pattern for `.env` updates (adapt keys/values from the user's answers; use values from `os.environ` only with consent):
-
-```bash
-uv run python - <<'PY'
-from pathlib import Path
-updates = {
-  # 'TTRPG_MARKER_LLM_MODE': 'no',
-}
-p = Path('.env')
-if not p.exists():
-    p.write_text(Path('.env.example').read_text() if Path('.env.example').exists() else '')
-lines = p.read_text().splitlines()
-seen = set()
-out = []
-for line in lines:
-    if line.strip() and not line.lstrip().startswith('#') and '=' in line:
-        k = line.split('=', 1)[0].strip()
-        if k in updates:
-            out.append(f"{k}={updates[k]}")
-            seen.add(k)
-            continue
-    out.append(line)
-for k, v in updates.items():
-    if k not in seen:
-        out.append(f"{k}={v}")
-p.write_text('\n'.join(out).rstrip() + '\n')
-PY
-chmod 600 .env 2>/dev/null || true
-```
-
-## 5. Ask/import optional source material one source type at a time
-
-Do **not** ask about archive, 5etools, and books all at once. Iterate through the subsections below in order. For each source type: ask the section-specific question, wait for the answer, perform approved action(s), summarize, then continue.
-
-### Existing Obsidian vault / archive notes
-
-Ask whether the user wants to include an existing Obsidian vault as a **read-only archive**. If yes, ask for its path and whether to copy/sync it into `imports/source-vault/` now. Prefer copying Markdown and attachments; exclude `.obsidian`, `.git`, caches, and trash unless the user explicitly wants them.
-
-Example after approval:
-
-```bash
-mkdir -p imports/source-vault
-rsync -a --info=progress2 --exclude='.obsidian/' --exclude='.git/' --exclude='.trash/' --exclude='.cache/' "/path/to/old-vault/" imports/source-vault/
-```
-
-Then remind: the agent will not edit archive files; it will copy/promote selected notes into `vault/notes/` later.
+The user can stage an existing vault under `imports/source-vault/` as a
+read-only archive. Keep `.git`, `.obsidian`, trash and caches out of the
+copy by default. Never overwrite an existing archive. Use
+`ttrpg-import-archive-vault` for selected promotions into active notes.
 
 ### 5etools
 
-Ask whether to enable local 5etools content. Give this disclaimer: 5etools mirrors can contain unofficially distributed/copyrighted material depending on source and jurisdiction; use only content you are allowed to use. If approved and `.cache/vendor/5etools/data` is absent, clone:
-
-```bash
-.agents/harness vendor sync 5etools
-```
-
-If `.cache/vendor/5etools/` exists but is not empty and not a valid clone, do not overwrite; ask what to do.
+Explain that mirrors can contain unofficial or copyrighted material. Use
+only content the user is allowed to use. Check the existing pin with
+`.agents/harness vendor status`. If authorized, provision the pinned
+mirror with `.agents/harness vendor sync 5etools`. Preserve local changes
+and report checkout conflicts. A routine setup does not move the pin.
 
 ### Books
 
-Ask whether the user wants to provide books now or later. Give this disclaimer: prefer books/supplements you own or are allowed to use; do not ingest pirated material. If now, ask for paths to PDFs/EPUBs or tell the user to copy them into `imports/books/`.
-
-If books are present and the user approves ingestion, warn that large batches can take a while. Load the `ttrpg-import-book-pdf` skill and ingest each selected PDF sequentially (unless the user explicitly asks for parallel):
-
-```bash
-.agents/bin/book-ingest --json imports/books/<filename>.pdf
-```
-
-Use the `.env` Marker defaults. If CUDA was configured and the user approved tuned CUDA, add the matching `--device`/batch-size flags only if needed. Then run every entry in the returned `next_steps` in order — that covers classify-system, summarize, tag (when `OPENAI_API_KEY` is configured) and the final `.agents/bin/qmd update && .agents/bin/qmd embed`. Report slug, page count, section count, plan source, status, warnings, and total time. If ingestion fails due to missing Marker/OpenAI/CUDA, report the graceful fallback or config fix.
-
+The user can put owned or permitted PDFs in `imports/books/`. Adding
+files and running the ingest are separate decisions. For requested
+ingests use `ttrpg-import-book-pdf` and process selected PDFs sequentially
+unless instructed otherwise. Follow the CLI's ordered `next_steps`,
+including its decision about metered stages, and report any warnings.

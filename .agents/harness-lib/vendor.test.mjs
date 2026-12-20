@@ -27,12 +27,19 @@ function fixture(t) {
 
 test("sync fetches a newly published tag even when automatic tag fetching is disabled", t => {
   const f = fixture(t);
+  vendorStatus(f.root, f.manifest, f.report);
+  assert.equal(f.rows.at(-1)[0], "DEFERRED");
   vendorSync(f.root, f.manifest, "test", f.report);
   f.git(f.dir, "config", "remote.origin.tagOpt", "--no-tags");
   fs.writeFileSync(path.join(f.remote, "source.txt"), "new\n");
   f.git(f.remote, "commit", "--quiet", "-am", "new version");
   f.git(f.remote, "tag", "v2");
   f.vendor.ref = "v2";
+  vendorStatus(f.root, f.manifest, f.report);
+  const [status, , detail, hint] = f.rows.at(-1);
+  assert.equal(status, "FAIL");
+  assert.match(detail, /v2 not fetched/);
+  assert.equal(hint, ".agents/harness vendor sync test");
   vendorSync(f.root, f.manifest, "test", f.report);
   assert.equal(f.git(f.dir, "rev-parse", "HEAD"), f.git(f.remote, "rev-parse", "v2"));
   assert.equal(fs.readFileSync(path.join(f.dir, "source.txt"), "utf8"), "new\n");

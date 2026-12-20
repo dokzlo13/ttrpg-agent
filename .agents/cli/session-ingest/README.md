@@ -1,8 +1,8 @@
 # session-ingest
 
-Turn a craig-stt recording dataset into a searchable transcript under
-`vault/transcripts/`, a recap draft, and one structured `record.json` — the only
-artifact the campaign tracker in `vault/notes/` ever reads.
+Turn a craig-stt dataset into a searchable transcript under `vault/transcripts/`
+and a structured `record.json`. Read the record with `.agents/bin/session-ingest
+view`. When available, `recap.draft.md` provides a prose draft for the chronicle.
 
 This CLI **never writes into `vault/notes/`** and **never spawns craig-stt**.
 Transcription is a ten-minute GPU job with progress output; `plan` emits the
@@ -10,12 +10,9 @@ exact command in `next_steps` and the agent runs it.
 
 ## Quick usage
 
-Run everything through the hermetic entrypoint, from the repository root. It
-sources the environment contract, so the three session roots and
-`CRAIG_STT_WORK_DIR` resolve correctly with zero harness configuration. A bare
-`uv run` from the repo root fails, and from this directory the environment is
-unsourced — `session-ingest` then refuses rather than inventing paths under the
-cwd.
+Run `.agents/bin/session-ingest` from the repository root. It loads the
+environment contract for the session, dataset, transcript and note roots,
+including `CRAIG_STT_WORK_DIR`.
 
 ```bash
 .agents/harness bootstrap --apply      # first time only: creates this tool's venv
@@ -63,7 +60,7 @@ plan → craig-stt transcribe --json (GPU ~10 min) → adopt → qa
   └─ thresholds crossed → glossary → plan --run 2 → craig-stt (scratch dir, LOCAL zip,
        no re-download) → adopt --run 2 → qa --run 2 --compare 1 → adopt --promote → render …
 then: view → the AGENT drafts the chronicle (owner questions inside it) → in-chat
-  owner review → chronicle --check → chronicle --freeze → prune
+  owner review → chronicle --check → chronicle --freeze → qmd update → offer prune --dry-run
 ```
 
 `next_steps` is the ordering authority. Run what it returns, in order; do not
@@ -88,7 +85,7 @@ All fifteen verbs are implemented. `det.` verbs need no API key and no network;
 
 | Verb | Kind | Purpose |
 |---|---|---|
-| `doctor` | det. | SDK version vs the versions that wrote the datasets on disk, roots, disk by class, craig-stt presence + resolved config, key presence, qmd collection state |
+| `doctor` | det. | Installed SDK version, producer versions when recorded, roots, disk by class, craig-stt presence and config, key presence, qmd collection state |
 | `lexicon` | det. | List the loaded lexicon terms; `--expand` also prints every generated case form and every skip reason. Read-only |
 | `plan` | det. (`--rank` metered) | Build `inputs/hotwords.txt` + `initial_prompt.txt` from `_lexicon.yaml`; emit the exact `craig-stt transcribe … --json` command (biasing flags only under `--with-biasing`) |
 | `adopt <dataset\|id>` | det. | `open_dataset(verify=True)`; date vs `start_time`; capture complete; no track lost; missing manifest → emits the `craig-stt manifest` repair |
@@ -102,7 +99,7 @@ All fifteen verbs are implemented. `det.` verbs need no API key and no network;
 | `view` | det. | **The read path into `record.json`**: compact Markdown, one line per element, one evidence link. `--needs-owner`, `--scene`, `--kind`, `--section`, `--links`, `--min-confidence` |
 | `chronicle` | det. | `--check` the agent-authored session note: every `[[transcripts/…#^t…]]` citation resolved against `anchors.json`, frontmatter completeness, no open `## Вопросы владельцу` on a canon note, freeze-digest integrity. `--freeze` records the canon note's content digest (the append-allowed `## Реконсиляция` excluded) in `.cache/sessions/<id>/chronicle.freeze.json` — the only thing this verb ever writes, and never `vault/notes/`. `--status` sweeps the whole `vault/notes/sessions/` ledger: per-note status, open questions, drift — the mechanical "am I caught up?" |
 | `glossary` | metered | Attach observed variants to canonical terms; append-only `_lexicon.yaml` merge. Five guardrails gate every proposal — see [Glossary guardrails](#glossary-guardrails) |
-| `prune` | det. | SDK `prune()`; never `rm`; refuses while the chronicle is unwritten |
+| `prune` | det. | SDK inventory with `--dry-run` even before the chronicle exists. Deletion normally requires a matching chronicle and always needs owner confirmation. |
 
 ### Options
 
@@ -296,7 +293,7 @@ read the listed compression outliers before promoting anything.
 
 ## What `adopt` checks
 
-Four gates, each of which reports rather than decides:
+Five checks protect the recording and its links.
 
 1. **Exactly one dataset for the id.** Searched across `$CRAIG_STT_WORK_DIR` and
    the scratch roots. Two candidates is an error listing both.
@@ -312,25 +309,19 @@ Four gates, each of which reports rather than decides:
 
    | `skip_category` | Meaning | Gate |
    |---|---|---|
-   | `"ignored"` | The producer deliberately skipped a track it *did* look at — in practice, one holding less speech than the VAD floor | **adopted without a flag** — the decision was already made at transcription time |
+   | `"ignored"` | A configured exclusion (bot, user or track) or too little speech for the VAD threshold | **adopted without a flag** |
    | `"failed"` | The track would not decode: this dataset lost a speaker | needs `--allow-skipped-tracks` |
    | absent | An older craig-stt wrote the dataset and recorded no category, so a deliberate omission and a lost speaker are the same bytes | **refused** (`tracks_missing_skip_category`) — re-transcribe with the current craig-stt |
 
-   **Config-excluded bots and users are not in this table at all.** The current
-   craig-stt drops them *before* counting: there is no row in `meta.tracks`, they
-   are not in `counts.tracks`, and `skipped_tracks` comes back empty. So an
-   excluded bot never reaches this gate and never appears in `qa`'s skipped list —
-   the way to confirm one was excluded is the run's own configuration
-   (`CRAIG_STT_CRAIG__IGNORE_BOTS` / `..__IGNORE_USERS`) and
-   `provenance.ignored_tracks`, not an absence in the dataset. Do not read an
-   empty `skipped_tracks` as "nothing was left out".
+   The pinned producer records known exclusions in `meta.tracks` and
+   `counts.tracks` even when it excluded someone before decoding. In the
+   `adopt --json` response, `skipped_tracks[].deliberately_ignored` indicates
+   membership in `provenance.ignored_tracks`. A track below the speech
+   threshold can have category `ignored` with that flag false. Use the reason
+   and provenance when describing a skip. Older datasets may lack these rows.
 
-   The third row is not an override the flag can grant: the fact is missing from
-   the dataset, not withheld by the operator, and asserting it would be a guess.
-   A dataset is a regenerable artifact, so the repair is a re-transcription —
-   `next_steps` emits `craig-stt transcribe <the dataset's own local .flac.zip>
-   --json` (never a re-download; Craig expires recordings) and then the `adopt`
-   of the new dataset.
+   For an uncategorised skip, follow the repair steps in `next_steps` to
+   re-transcribe the local archive and adopt the resulting dataset.
 
    A shortfall with no matching row in `meta.tracks` — a track that vanished
    from the metadata entirely — gates with `--allow-skipped-tracks` too, since no
@@ -338,17 +329,14 @@ Four gates, each of which reports rather than decides:
    deliberate or not, lands in `session.json` and in the JSON envelope with its
    category, its reason, and whether `provenance.ignored_tracks` names it.
 
-A missing `dataset.json` is not a failure to work around: `next_steps` emits
-`.agents/bin/craig-stt manifest <dir>`, which re-describes the directory without
-re-transcribing anything.
+5. **Protect existing evidence links.** After a matching chronicle exists,
+   both `--promote` and replacing the dataset of the active run require
+   `--force-relink`. Only use that override if the owner accepts rechecking the
+   links. Adopting an additional `--run N` for comparison stays possible.
 
-**`--promote`** repoints the active run and **refuses when a chronicle note
-matching `vault/notes/sessions/*<session-id>*.md` exists** — a re-transcription
-renumbers every segment and shifts every turn ID, so promoting would silently
-break approved evidence links. Plain `adopt` refuses for the same reason when it
-would **replace the active run's dataset** under an existing chronicle (one
-session = one transcription adoption); adopting an additional `--run N` for
-comparison stays free. `--force-relink` overrides either refusal and warns.
+For a missing `dataset.json`, `next_steps` emits
+`.agents/bin/craig-stt manifest <dir>` to describe the existing dataset
+without re-transcribing.
 
 ## What `qa` measures
 
@@ -414,9 +402,9 @@ accompanied by these signals suggests prompt echo rather than improvement.
       compression_outliers_jumped: Segments above whisper's own repetition-loop ratio (2.4) …
 ```
 
-Thresholds come from config; crossing one switches `next_steps` to the re-run
-chain. Retry economics justify it almost always — roughly nine minutes of GPU
-against zero API cost.
+Crossing a configured threshold switches `next_steps` to the re-run chain.
+Transcription runs locally. The `glossary` step is metered when enabled.
+Lexicon-only corrections also work by re-rendering the existing run.
 
 ## Environment
 
@@ -455,7 +443,7 @@ An unparseable value is discarded and reported as `[default]`, never as `[env]`.
 ```text
 .cache/sessions/
 ├── datasets/<recording_id>/   CRAIG_STT_WORK_DIR — craig-stt owns this, read-only to us
-├── scratch/                   A/B re-transcription work dirs (disposable)
+├── scratch/                   A/B work dirs, including any active promoted run
 └── <session-id>/
     ├── session.json           date ↔ recording_id(s), active run, dataset digest
     ├── provenance.json        per-stage composite digest keys
@@ -481,9 +469,14 @@ vault/notes/                   layer 2 — READ-ONLY to this CLI, written by the
 └── npcs/ locations/ factions/
 ```
 
-`_speakers.yaml` and `_lexicon.yaml` are the only two non-regenerable files in
-the whole system. They are user data, cleanup-protected, and snapshotted into
-`inputs/` on every render.
+Protect the original Craig archive and the hand-maintained transcript files
+`_speakers.yaml` and `_lexicon.yaml`. The latter two are snapshotted into
+`inputs/` on render. `prune` keeps the archive and per-track STT cache. It
+only removes the `pcm` and `audio_extracted` roles. Get the owner's approval
+of the exact dry-run inventory before deleting anything. If the
+active run is under `scratch/`, even a dry run returns `scratch_dataset`.
+Keep that directory intact. Promotion changes which path the session uses
+without moving the dataset.
 
 ```yaml
 # _lexicon.yaml — `id` and `canonical` are required; everything else is optional
@@ -599,9 +592,11 @@ test_sdk_contract.py` names every SDK field this CLI depends on and asserts it
 against a synthetic dataset built with the SDK's own models, so a pin bump that
 breaks us fails in the test run.
 
-The pin is a git SHA shared with `.agents/cli/craig-stt`. When upstream tags
-`dataset-v1.0.0`, swap `rev` → `tag` in **both** pyprojects in one change set,
-relock both, and re-run that test.
+The [producer and reader pin](../craig-stt/README.md#updating-the-producer-and-reader)
+is a shared Git SHA. Update both projects together. The current producer
+records the CLI version in its manifest. `doctor` can only compare SDK versions
+when a dataset explicitly supplies the producer SDK version. A missing version
+in the report means unknown.
 
 ## Module map
 
@@ -627,13 +622,12 @@ Run from the repository root, with the project environment loaded:
 
 ```bash
 source .agents/env.sh
-uv run --project .agents/cli/session-ingest ruff check .agents/cli/session-ingest
-uv run --project .agents/cli/session-ingest ruff format --check .agents/cli/session-ingest
-uv run --project .agents/cli/session-ingest mypy \
-  --config-file .agents/cli/session-ingest/pyproject.toml \
-  .agents/cli/session-ingest/src .agents/cli/session-ingest/tests
-uv run --project .agents/cli/session-ingest pytest \
-  -c .agents/cli/session-ingest/pyproject.toml .agents/cli/session-ingest/tests
+project=.agents/cli/session-ingest
+uv sync --locked --project "$project"
+"$project/.venv/bin/ruff" check "$project/src" "$project/tests"
+"$project/.venv/bin/ruff" format --check "$project/src" "$project/tests"
+"$project/.venv/bin/mypy" --config-file "$project/pyproject.toml" "$project/src" "$project/tests"
+"$project/.venv/bin/pytest" -c "$project/pyproject.toml" "$project/tests"
 ```
 
 For a producer pin update, also run the consumer roundtrip with a short synthetic

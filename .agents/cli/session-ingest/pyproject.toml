@@ -24,10 +24,8 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/session_ingest"]
 
-# Pinned by SHA — no tags exist upstream yet. When a `dataset-v1.0.0` tag is
-# pushed, swap `rev` -> `tag` here AND in .agents/cli/craig-stt (which takes the
-# transcription CLI from the same commit) in one change set, then relock both
-# and re-run tests/test_sdk_contract.py.
+# This SDK and the producer in ../craig-stt must use the same upstream
+# revision. Relock both together and run tests/test_sdk_contract.py.
 [tool.uv.sources]
 craig-stt-dataset = { git = "https://github.com/dokzlo13/craig-stt", rev = "d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548", subdirectory = "packages/craig-stt-dataset" }
 

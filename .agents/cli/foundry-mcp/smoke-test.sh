@@ -3,10 +3,9 @@ set -euo pipefail
 
 CLI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$CLI_DIR/../../.." && pwd)"
-UPSTREAM_DIR="${FOUNDRY_MCP_UPSTREAM_DIR:-$PROJECT_ROOT/.cache/vendor/foundry-vtt-mcp}"
 
-if [[ ! -f "$UPSTREAM_DIR/build/server.js" ]]; then
+if [[ ! -f "$PROJECT_ROOT/.cache/vendor/foundry-vtt-mcp/build/server.js" ]]; then
   "$CLI_DIR/install.sh"
 fi
 
-exec node "$CLI_DIR/smoke-test.mjs"
+exec node "$CLI_DIR/smoke-test.mjs" "$@"

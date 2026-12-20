@@ -50,9 +50,10 @@ The language is an implementation detail of each tool. Callers only ever touch
 │   ├── vault-frontmatter/    node    (owns its own `yaml` dep + lockfile)
 │   ├── image-gen/            node
 │   └── foundry-mcp/          bash + node launcher for a vendored MCP server
-├── skills/                 25 skills — discovered natively by pi and Codex
+├── skills/                 project skills discovered natively by pi and Codex
 ├── conditional-skills/     ttrpg-wsl-sync, surfaced only when configured
 ├── prompts/                9 canonical bodies, NO frontmatter, + _partials/
+├── agents/                 pi specialist definitions
 ├── chains/                 multi-agent workflow specs
 ├── scripts/                pi-launch.sh, pi-isolated.sh, qmd-init.sh
 └── state/                  durable gitignored state (Foundry credential)
@@ -62,12 +63,11 @@ The language is an implementation detail of each tool. Callers only ever touch
 
 ### 1. `env.sh` — the environment contract
 
-~40 variables, of which only 19 are static `.env` keys. The rest are *derived*:
-paths computed from the repo root, caches forced project-local, CUDA
-autodetection. Plus side effects (the directory skeleton) and a `qmd()` shell
-**function** carrying collection auto-provisioning and a CUDA→CPU retry. A
-static key/value map in a harness config cannot express any of that — which is
-why this is a shell file and not a JSON blob.
+The contract parses simple dotenv values without shell evaluation, derives
+paths from the root, configures project caches, detects the CUDA toolkit,
+creates the expected directories and wraps qmd with collection provisioning
+and a CPU retry. The project keeps session data and credentials separate
+from disposable caches.
 
 It is consumed in **two tiers**:
 
@@ -177,26 +177,31 @@ runs it out of that venv.
 
 ## Lifecycle
 
+Use the lifecycle CLI at the repository root. Set `reviewed_tag` to the intended upstream release only when changing the mirror pin.
+
 ```bash
-.agents/harness doctor                  # = bootstrap --check; installs nothing
+.agents/harness doctor                  # check setup, self-install the TOML dependency if absent
 .agents/harness bootstrap --apply       # install harness deps + per-tool envs
 .agents/harness sync                    # regenerate every adapter; idempotent
 .agents/harness verify                  # asserts + regenerate-and-diff + smoke
 .agents/harness vendor status
+.agents/harness vendor update 5etools "$reviewed_tag"
 .agents/harness vendor sync 5etools
-.agents/harness vendor update 5etools v2.29.0
 ```
 
 Dependency tiers, and who installs what:
 
 | Tier | What | Bootstrap behaviour |
 |---|---|---|
-| **G — global** | NVIDIA driver, Node ≥22, npm, uv, git, ripgrep, fd, jq, qmd, the harness binaries | **check and report only, never installs** |
-| **T — per-tool** | each tool's own isolated environment | installs on `--apply` |
-| **L — lazy** | qmd GGUFs (~2.2 GB), surya models (~3.3 GB), 5etools (~190 MB), the foundry-mcp clone | reports "will download on first use", **never pre-fetches** |
+| **G — global** | NVIDIA driver, Node ≥24, npm, uv, git, ripgrep, fd, jq and harness binaries | Check and report only. |
+| **T — per tool** | Installed tool environments | `--apply` uses `npm ci` and `uv sync --locked` in the enabled projects. |
+| **L — deferred** | Native qmd runtime, 5etools mirror, Foundry MCP, Craig, Whisper and search/PDF weights | Install qmd using `.agents/cli/qmd/install.sh` and the mirror using `.agents/harness vendor sync 5etools`. Foundry MCP and Craig can install on first use. |
 
-Tier L is deliberate: a fresh clone must be usable without a multi-gigabyte
-download, and every one of those artifacts already self-fetches.
+The lifecycle CLI can install its own TOML parser on the first invocation.
+When a harness is detected, `bootstrap --apply` syncs all adapters. For Pi
+install the versioned project packages as described in the
+[setup guide](../README.md#pisettingsjson). After upgrading a vendored pin
+run its sync command even if an older checkout is present.
 
 ## Generated artifacts — do not edit
 
@@ -205,23 +210,22 @@ regenerates them into memory and diffs:
 
 | Output | From |
 |---|---|
-| `.claude/skills/<n>` (25 symlinks) | `.agents/skills/` scan |
+| `.claude/skills/<n>` | `.agents/skills/` scan |
 | `.claude/commands/*.md` | canonical prompt body + manifest |
 | `.claude/settings.json` | manifest (env hook, MCP allowlist, permissions) |
 | `.claude/workflows/*.js` | `.agents/chains/*/spec.json` |
 | `.pi/prompts/*.md` | canonical body **concatenated** + pi frontmatter |
-| `.pi/chains/*.json`, `.pi/agents/creative-*.md` | same chain spec |
+| `.pi/workflows/*.js`, `.pi/agents/creative-*.md` | same chain spec |
+| `.pi/agents/researcher.md`, `.pi/agents/statblock-converter.md` | `.agents/agents/*.md` and `[[pi_agent]]` in the manifest |
 | `.mcp.json`, `.codex/config.toml`, `CLAUDE.md` | manifest |
 
 Hand-authored and staying that way: `.pi/settings.json`, `.pi/mcp.json`,
 `.pi/extensions/*`, and `.claude/settings.local.json` (user-owned; the generator
 and the verifier both skip it).
 
-**Why pi's prompts are concatenated rather than a pointer:** a "read and follow
-`.agents/prompts/x.md`" stub would downgrade pi from a *guaranteed inlined body*
-to an instruction the model may under-execute — a reliability regression on the
-harness that works today, on prompts including the destructive `/cleanup`.
-Claude keeps its guarantee via `@`-import; pi keeps its via concatenation.
+Both Pi and Claude receive inline prompt bodies. The generator translates
+argument placeholders and emits the appropriate skill preload. `CLAUDE.md`
+imports the shared `AGENTS.md` contract.
 
 ## Cache layout
 
@@ -237,15 +241,16 @@ value would break isolation silently). Escape hatch:
 │   │   ├── index.sqlite               the search index    rebuildable
 │   │   └── models/    ~2.2 GB         qmd GGUFs           EXPENSIVE
 │   └── datalab/       ~3.3 GB         surya/Marker        EXPENSIVE
+├── sessions/       protected recordings, dataset bindings and session artifacts
+├── craig-stt/      local speech model cache
 ├── huggingface/ torch/ uv/ npm/                           expensive
 └── vendor/         pinned upstream checkouts              re-clonable
 ```
 
 > **The index and the 2.2 GB model store are siblings inside
-> `.cache/xdg/qmd/`.** Never delete that directory or sweep its contents; target
-> `index.sqlite*` as named files. This is the single most expensive mistake
-> available in this repo, and it is why `ttrpg-system-data-cleanup`
-> discriminates by sub-path rather than by root.
+> `.cache/xdg/qmd/`. Target the named index files only. Protect
+> `.cache/sessions/` separately, including datasets promoted in place from
+> `scratch/`. Use the session CLI and cleanup skill for their lifecycle.
 
 ## Harness differences worth knowing
 
@@ -255,9 +260,8 @@ value would break isolation silently). Escape hatch:
 | `AGENTS.md` | yes | needs `CLAUDE.md` → `@AGENTS.md` | yes |
 | project slash prompts | yes | yes | **none — user scope only** |
 | project MCP | yes | yes (needs `"type": "stdio"`) | generated `.codex/config.toml` |
-| shell functions cross into tools | yes | yes | **no** |
+| creative workflow | `.pi/workflows/` | `.claude/workflows/` | native collaboration when available |
+| tool environment | `.agents/bin/` | `.agents/bin/` | `.agents/bin/` |
 
-So a bare `qmd` works under pi and Claude but not Codex — which is exactly why
-`bin/` exists and why skills reference it. MCP servers are spawned by the
-harness itself and never see env injection on *any* harness; MCP is Tier-1-only
-by construction.
+The project launchers also work without any shell hook. Use them for
+automation, tests of installed tools and MCP registration.

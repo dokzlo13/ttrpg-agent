@@ -5,14 +5,11 @@ description = "Dependency-only launcher project pinning the upstream craig-stt t
 requires-python = ">=3.13"
 dependencies = ["craig-stt[cuda]"]
 
-# No source of our own: this project exists solely to give `uv run --project`
-# a resolvable, locked environment for the upstream CLI.
+# Dependency-only environment for .agents/bin/craig-stt.
 [tool.uv]
 package = false
 
-# Pinned by SHA — no tags exist upstream yet. When a `dataset-v1.0.0` tag is
-# pushed, swap `rev` -> `tag` here AND in .agents/cli/session-ingest (which
-# takes craig-stt-dataset from the same commit) in one change set, then relock
-# both and re-run the consumer contract test.
+# Keep this revision and both locks in sync with the craig-stt-dataset
+# dependency in ../session-ingest. See README.md for verification.
 [tool.uv.sources]
 craig-stt = { git = "https://github.com/dokzlo13/craig-stt", rev = "d0c926b3b7c7c082ed6cf5f1a25ee6ac56969548" }

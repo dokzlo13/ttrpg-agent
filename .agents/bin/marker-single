@@ -28,5 +28,8 @@ export TTRPG_ROOT
 unset TTRPG_ENV_DUMP
 # shellcheck disable=SC1091
 source "$TTRPG_ROOT/.agents/env.sh"
+# shellcheck disable=SC1091
+source "$TTRPG_CLI_DIR/book-ingest/runtime.sh"
+book_ingest_environment
 
-exec uv run --project "$TTRPG_CLI_DIR/book-ingest" marker_single "$@"
+exec uv run --locked --project "$TTRPG_CLI_DIR/book-ingest" marker_single "$@"

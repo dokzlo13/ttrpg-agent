@@ -88,7 +88,10 @@ def test_force_overrides_the_gate_loudly(prunable: Workspace) -> None:
     assert any("WARNING:" in line for line in result["lines"])
 
 
-def test_a_scratch_dataset_is_refused_as_plain_deletable(workspace: Workspace) -> None:
+@pytest.mark.parametrize("options", [{"dry_run": True}, {"force": True}])
+def test_promoted_scratch_dataset_stays_protected(
+    workspace: Workspace, options: dict[str, bool]
+) -> None:
     workspace.write_chronicle()
     workspace.adopt()
     scratch_dir = workspace.roots.scratch / f"{SESSION_ID}-r2" / "SCRATCH01"
@@ -105,9 +108,10 @@ def test_a_scratch_dataset_is_refused_as_plain_deletable(workspace: Workspace) -
     )
 
     with pytest.raises(SessionIngestError) as excinfo:
-        _prune(workspace, dry_run=True)
+        _prune(workspace, **options)
     assert excinfo.value.code == "scratch_dataset"
-    assert "disposable" in excinfo.value.message
+    assert "active dataset" in excinfo.value.message
+    assert "Keep this directory intact" in excinfo.value.message
     assert (scratch_dir / "pcm").exists()
 
 

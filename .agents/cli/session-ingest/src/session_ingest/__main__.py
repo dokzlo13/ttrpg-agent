@@ -1077,16 +1077,20 @@ def cmd_glossary(
 # ------------------------------------------------------------------- prune
 
 
-@cli.command("prune", short_help="Reclaim regenerable pcm/stt via the SDK. Never rm.")
+@cli.command("prune", short_help="Remove decoded PCM and extracted audio via the SDK.")
 @session_option
 @click.option("--dry-run", is_flag=True, help="Report the inventory without deleting.")
-@force_option
+@click.option("--force", is_flag=True, help="Allow deletion without a matching chronicle.")
 @json_option
 @click.pass_context
 def cmd_prune(
     ctx: click.Context, session_id: str | None, dry_run: bool, force: bool, json_output: bool
 ) -> None:
-    """Refuses while the session chronicle is unwritten."""
+    """Keep the original archive and per-track STT cache.
+
+    Deletion normally requires a matching chronicle. Scratch datasets are
+    always protected, even after promotion.
+    """
     app = _context(ctx, json_output)
 
     def body() -> tuple[dict[str, Any], Printer]:

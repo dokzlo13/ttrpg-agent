@@ -107,7 +107,7 @@ if (!brief.trim()) {
 phase("Divergence");
 const batches = await parallel(
   LENSES.map((lens) => () =>
-    agent(`${IDEATOR}\n\n${lens.task.replace("{task}", brief)}`, {
+    agent(`${IDEATOR}\n\n${lens.task.replace("{task}", () => brief)}`, {
       label: `lens:${lens.id}`,
       phase: "Divergence",
       schema: SCHEMA,

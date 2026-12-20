@@ -1,231 +1,122 @@
 ---
 name: ttrpg-create-image-gen
 description: |
-  Generate a single illustration (monster, NPC, location, scene, handout, token
-  portrait) with OpenAI image generation, save it to vault/notes/images/, and
-  create an adjacent qmd-indexable Markdown asset note with prompt and params.
-  Use only when the user explicitly asks for image generation.
+  Generate an illustration on explicit request. Prefer native generation
+  included in the user's subscription. Save each selected image with its
+  Markdown asset note under vault/notes/images/.
 ---
 
 # ttrpg-create-image-gen
 
-Use this skill only on an explicit user request such as:
+## Choose the route before generating
 
-- "Make me an image of this NPC."
-- "Illustrate the throne room."
-- "Generate a token portrait for the boss."
-- "Create a visual handout for this ruin."
+1. Confirm the request is for an image. A request to check capabilities,
+   discuss a composition, prepare a prompt or plan paths needs no generation.
+2. Honour the user's explicit route. Otherwise check the tools actually
+   available in this session and the account mode backing the generator.
+   Prefer the harness's subscription-backed tool when available.
+3. In Codex look for `image_gen.imagegen` (the `image_gen` tool). Check
+   `.agents/bin/codex login status` for ChatGPT sign-in when needed. Use the
+   native `imagegen` skill when available. API-key sign-in can be billed
+   separately. Tool presence alone cannot establish entitlement, remaining
+   credits, the exact model or price. Plan usage limits can still apply.
+4. Pi's project tool `generate_image` and `.agents/bin/generate-image` share
+   one OpenAI Images API client. A normal generation through either spends
+   API credits even when the harness itself uses a subscription.
+   `OPENAI_API_KEY` being set does not authorize spending. If native
+   generation fails, is unavailable or has uncertain billing, report that
+   and offer the metered route. Use it only when requested or approved.
+   Never regenerate just to obtain a different file location or metadata.
 
-Never proactively generate images. This is a metered API workflow and the user's
-lowest-priority capability.
+## Prepare a table-ready prompt
 
-## The tool, on two surfaces
+Keep the user's constraints. Fill minor gaps using the intended purpose.
 
-One implementation (`.agents/cli/image-gen`), two front ends built from the same
-parameter spec:
+- For an NPC or token, choose a clear silhouette and readable face with
+  enough space for cropping. For a monster, include the full body and scale.
+- For a location, establish the viewpoint, light, palette and visible clues.
+  For a handout, keep player-facing details legible and avoid GM secrets.
+- Follow the project's preference for original characters. Avoid real-person
+  likenesses and branded characters in campaign art.
+- Include the medium, framing, materials and exclusions. Ask for no extra
+  lettering or watermark. Quote any required text exactly.
+- For edits, inspect the source first, state what must remain unchanged
+  and follow the current tool's reference-image rules.
 
-| Surface | How to call it | Available in |
-|---|---|---|
-| `generate_image` tool | typed object, no shell quoting | pi only |
-| `.agents/bin/generate-image` | shell command | every harness, and a bare shell |
+## Place a native result
 
-Use the native tool if your harness has it; otherwise use the CLI. Parameter
-names map to flags in kebab-case (`outputFormat` → `--output-format`,
-`dryRun` → `--dry-run`).
+Inspect the result, including text and transparency if requested. Use the
+specific returned file. Codex may save it under
+`$CODEX_HOME/generated_images/`. Other tools may expose an attachment
+or image bytes. Save the selected output locally using the harness's
+supported mechanism before placement. Do not select files by recency
+or copy private download links into a note.
 
-```bash
-.agents/bin/generate-image --subject "<prompt>"
-```
-
-```text
-generate_image({ subject: "<prompt>" })
-```
-
-Dry-run first if the request is ambiguous or you want to show the planned paths
-without spending credits:
-
-```bash
-.agents/bin/generate-image --subject "<prompt>" --dry-run
-```
-
-```text
-generate_image({ subject: "<prompt>", dryRun: true })
-```
-
-When using the CLI, quote the prompt as a single argument — it is long prose and
-will otherwise be split into positional junk.
-
-The tool reads `OPENAI_API_KEY` from `.env` or the shell. Optional defaults are
-in `.env.example`:
-
-```dotenv
-TTRPG_IMAGE_MODEL=gpt-image-1
-TTRPG_IMAGE_SIZE=1024x1024
-TTRPG_IMAGE_QUALITY=auto
-TTRPG_IMAGE_OUTPUT_FORMAT=png
-TTRPG_IMAGE_OUTPUT_DIR=vault/notes/images
-```
-
-The tool returns `{ imagePath, notePath, markdownEmbed, ... }` in `details` so
-you do not need to parse text output to learn the saved paths.
-
-## Output contract
-
-Every generation must create both files:
-
-```text
-vault/notes/images/<slug>-<hash>.png
-vault/notes/images/<slug>-<hash>.md
-```
-
-The Markdown note is required so qmd can index the asset. It contains:
-
-- frontmatter with `type: handout`, `source: agent`, `tags: [campaign, image-generation, asset]`, `asset_kind: image`, provider/model/size/quality/output format;
-- an Obsidian image embed;
-- the exact prompt;
-- generation parameters as fenced JSON;
-- sanitized response metadata if available;
-- `## Adoption Notes`, `## Connections`, and `## Sources` sections.
-
-Never store API keys or base64 image data in the note.
-
-## Prompt recipe
-
-Official OpenAI guidance says GPT image prompts work best when the intent and
-constraints are clear, not when the syntax is clever. Prefer a skimmable prompt
-in this order:
-
-1. **Action + intended use** — "Draw an original fantasy NPC portrait...", "Create a player-facing handout...", "Illustrate a wide establishing shot...".
-2. **Subject** — the main creature, person, object, room, landscape, or scene.
-3. **Setting/background** — where it is and what surrounds it.
-4. **Medium/style** — ink and watercolor, oil painting, illuminated manuscript, cinematic fantasy concept art, weathered map, photorealistic prop, etc.
-5. **Composition/framing** — close-up portrait, waist-up, full body, top-down map, wide shot, low angle, centered subject, negative space for labels.
-6. **Lighting/mood/color** — golden hour, candlelit, moonlit, foggy, high contrast, desaturated, sickly green, warm lamplight.
-7. **Concrete details** — materials, textures, shapes, heraldry, scars, tools, clothing, environmental clues.
-8. **Constraints/exclusions** — no watermark, no logo, no extra text, no modern objects, no branded/copyrighted characters.
-
-Template:
-
-```text
-Draw an original fantasy <asset type> for a D&D campaign: <subject>.
-Setting/background: <place and surroundings>.
-Style/medium: <visual medium and genre>.
-Composition: <framing, camera angle, layout>.
-Lighting/mood: <lighting, palette, emotion>.
-Key details: <3-7 concrete details>.
-Constraints: no watermark, no logo, no extra text unless explicitly requested, no copyrighted/branded characters.
-```
-
-### Parameter tuning
-
-Defaults are intentionally conservative:
-
-```text
-model=gpt-image-1, size=1024x1024, quality=auto, outputFormat=png
-```
-
-Deviate per call when the asset has a clear need:
-
-| Goal | Suggested params | Notes |
-|---|---|---|
-| Fast/cheap draft | `quality: "low", size: "1024x1024"` | Best for prompt iteration and thumbnails. |
-| Normal table asset | `quality: "auto", size: "1024x1024"` | Default balance. Good for portraits, tokens, props, and quick scenes. |
-| Landscape scene / splash art | `size: "1536x1024", quality: "auto"` | Use for locations, battle vistas, travel scenes, wide establishing shots. |
-| Portrait / poster / handout | `size: "1024x1536", quality: "auto"` | Use for NPC full-body art, vertical posters, tall handouts. |
-| Final/high fidelity | `quality: "high"` | Use when retries are more expensive than one better attempt; especially detailed portraits, dense scenes, or image text. |
-| Latest/best model if available | `model: "gpt-image-2", quality: "high"` | OpenAI currently recommends newer GPT Image models for best generation/editing. Use when the account supports it and quality matters more than speed/cost. |
-| Small web-friendly file | `outputFormat: "webp"` | Useful for export/sharing; keep `png` for Obsidian defaults unless size matters. |
-
-Examples:
-
-```text
-# Wide location art
-generate_image({
-  subject: "Draw an original fantasy wide establishing shot of a ruined bell tower rising from a misty salt marsh, cinematic concept art, dawn light, no text, no watermark.",
-  size: "1536x1024",
-  quality: "auto",
-})
-
-# Highest-quality final handout, if the model is available on the account
-generate_image({
-  subject: "Create a player-facing fantasy handout: a weathered silver locket on black velvet, engraved with an abstract moth sigil, photorealistic prop, no extra text, no watermark.",
-  model: "gpt-image-2",
-  quality: "high",
-  size: "1024x1024",
-})
-```
-
-The same two calls on the CLI:
+Use `ttrpg-vault-navigation` before working in the vault. From the repository
+root, place the selected file with the exact prompt you submitted. Set
+`native_tool` to the actual tool name.
 
 ```bash
-.agents/bin/generate-image --size 1536x1024 --quality auto \
-  --subject "Draw an original fantasy wide establishing shot of a ruined bell tower rising from a misty salt marsh, cinematic concept art, dawn light, no text, no watermark."
-
-.agents/bin/generate-image --model gpt-image-2 --quality high --size 1024x1024 \
-  --subject "Create a player-facing fantasy handout: a weathered silver locket on black velvet, engraved with an abstract moth sigil, photorealistic prop, no extra text, no watermark."
+.agents/bin/generate-image --native-file "$image" --native-tool "$native_tool" \
+  --subject="$prompt" --title "The Drowned Bell" --slug drowned-bell
 ```
 
-Avoid changing the `.env` defaults for one-off needs; pass tool params instead. Change `.env` only when you want a new long-term default.
+This command copies the local file and writes its companion note offline.
+Both native arguments are required together. Use `--dry-run` to preview
+without writing. PNG dimensions come from the file. For JPEG or WebP use
+`--size WIDTHxHEIGHT` when measured. Pass `--model` or `--quality` only if
+known from the native result. Missing values stay `unknown`. Record any
+additional relevant details such as an edit reference, transparency request,
+or revised prompt in the note after checking them. Do not invent a model,
+usage or API response.
 
-### Quality choices
+### Manual placement
 
-- Use `quality=low` for quick drafts, thumbnails, and iteration when speed/cost matters.
-- Use `quality=auto` as the normal default.
-- Use `quality=high` when available for final handouts, detailed portraits, dense scenes, or images with literal text.
-- Larger images and higher quality generally cost more and/or run slower; prefer small/low while iterating, then make one final higher-quality pass.
+When placing by hand, follow the same contract. Copy the file to
+`vault/notes/images/<ascii-slug>-<8-hex>.<png|jpeg|webp>` and create the
+adjacent `<ascii-slug>-<8-hex>.md`. Choose a fresh suffix for a new version.
+Use the actual file format and keep the original output intact.
 
-### Text inside images
+- Frontmatter includes `type: handout`, `source: agent`, the creation date,
+  `tags: [campaign, image-generation, asset]`, `status: draft`,
+  `asset_kind: image`, `image_file` (basename), `provider: native`,
+  `native_tool`, `model`, `size`, `quality` and `output_format`.
+- Include a title, a relative Markdown embed like
+  `![The Drowned Bell](drowned-bell-a1b2c3d4.png)`, and `## Prompt` with
+  the exact submitted text.
+- In `## Generation Parameters`, record the tool, known parameters and output
+  filenames as fenced JSON. In `## Generation Result`, include only safe
+  response metadata, or `{}` if none was returned. Omit credentials, local
+  private paths, signed URLs and base64.
+- Include `## Adoption Notes`, `## Connections` and `## Sources`. Name the
+  actual generator in Sources. Add relevant body wikilinks when known.
 
-Avoid image text unless the user asks for it. If text is required:
+## Explicit API generation
 
-- put the exact text in quotes;
-- specify placement, size, color, and typography;
-- use higher quality for small or dense text;
-- expect to iterate, because image text can still drift.
+Use the project CLI below or pi's `generate_image({subject: prompt})`.
+Without the native arguments, removing `--dry-run` makes a paid request.
+The client writes the same image and sidecar pair with API provenance.
 
-## TTRPG-specific defaults
+```bash
+.agents/bin/generate-image --dry-run --subject="$prompt"
+```
 
-Prefer original setting-neutral fantasy art that can be used at the table:
+The client reads `OPENAI_API_KEY` and `TTRPG_IMAGE_*`. An explicit model
+overrides the configured model. Fresh defaults are `gpt-image-2.6-sunburst`,
+`1024x1024`, `max` quality and PNG. Check the preview's route, model,
+size, quality and format before spending. When choosing the older
+`gpt-image-2`, pass `--quality high` if the environment selects `max`.
+Existing overrides can reference
+retired models. See the [tool README](../../cli/image-gen/README.md) for
+flags and the [OpenAI Image API](https://developers.openai.com/api/docs/guides/image-generation)
+for supported options.
 
-- NPC portrait: waist-up or bust, strong silhouette, readable face, simple background.
-- Monster: full body, scale cue, dynamic pose, no gore unless requested.
-- Location: wide establishing shot, clear mood, several adventure clues.
-- Handout/prop: readable object on plain background, no accidental modern markings.
-- Token portrait: centered subject, high contrast, minimal background.
+## Verify and report
 
-If the user asks for a copyrighted/branded character or real-person likeness,
-briefly refuse that exact target and offer an original lookalike alternative
-based on traits, archetype, era, mood, and palette.
-
-## Adoption workflow
-
-Generation creates a reusable asset note; it does not automatically decide the
-campaign graph placement.
-
-When the user wants the image attached to an NPC, location, faction, session,
-scene, or handout:
-
-1. Read/use `ttrpg-vault-authoring`.
-2. Inspect nearby `vault/notes/` structure if creating or editing durable notes.
-3. Link the image asset note from the campaign note body.
-4. Embed the PNG where useful, usually with a relative Obsidian image link.
-5. Update the asset note's `## Connections` with wikilinks to the adopting note(s).
-6. Run `.agents/bin/qmd update` after significant vault edits when search freshness matters.
-
-Do not leave an adopted generated asset isolated. Body wikilinks matter more than
-frontmatter-only metadata.
-
-## Official references for this guidance
-
-- OpenAI Image generation guide: https://platform.openai.com/docs/guides/image-generation/
-- OpenAI GPT Image prompting guide: https://developers.openai.com/cookbook/examples/multimodal/image-gen-models-prompting-guide
-- OpenAI Images API reference: https://platform.openai.com/docs/api-reference/images/create
-
-## Don't
-
-- Don't generate without an explicit user request.
-- Don't spend credits when a dry-run or written prompt would satisfy the user.
-- Don't generate images of real people.
-- Don't generate copyrighted/branded characters from other settings.
-- Don't put generated assets outside `vault/notes/images/`.
-- Don't store secrets or raw base64 in asset notes.
+Check both files exist, that the embed resolves and the prompt and metadata
+describe the selected result. Report the route, prompt, image path, note
+path and embed. Flag any incomplete placement. For requested adoption use
+`ttrpg-vault-authoring`, link from a writable active note and add a reciprocal
+wikilink under Connections. Leave frozen session records alone. Use
+`.agents/bin/qmd update` when index maintenance is in scope. Never commit
+images or vault notes.

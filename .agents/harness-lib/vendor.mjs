@@ -2,9 +2,8 @@
 // one command to manage them. Replaces the ref that used to be buried in
 // foundry-mcp/install.sh and the entirely unmanaged 5etools clone.
 //
-// Tier L: `sync` is explicit and user-initiated. Bootstrap only ever reports
-// "not present, ~N on first use" — a fresh clone must be usable without a
-// multi-gigabyte download.
+// Bootstrap reports deferred vendors. The Foundry launcher also invokes
+// vendor sync on first use. The rules mirror requires an explicit sync.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -31,7 +30,7 @@ export function vendorStatus(root, manifest, report) {
   for (const v of manifest.vendor ?? []) {
     const dir = path.join(root, v.dest);
     if (!fs.existsSync(path.join(dir, ".git"))) {
-      report.row("WILL-FETCH-ON-USE", v.name, `absent — ${v.size_hint ?? "unknown size"}`, `.agents/harness vendor sync ${v.name}`);
+      report.row("DEFERRED", v.name, `absent — ${v.size_hint ?? "unknown size"}`, `.agents/harness vendor sync ${v.name}`);
       continue;
     }
     let head;
@@ -53,7 +52,7 @@ export function vendorStatus(root, manifest, report) {
     } else if (pinned) {
       report.row("FAIL", v.name, `HEAD ${short(head)} != pinned ${v.ref} (${short(pinned)})`, `.agents/harness vendor sync ${v.name}`);
     } else {
-      report.row("SKIP", v.name, `HEAD ${short(head)}; pinned ref ${v.ref} not fetched`, `.agents/harness vendor sync ${v.name}`);
+      report.row("FAIL", v.name, `HEAD ${short(head)}, pinned ref ${v.ref} not fetched`, `.agents/harness vendor sync ${v.name}`);
     }
   }
 }

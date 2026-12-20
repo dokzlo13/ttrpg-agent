@@ -1,6 +1,6 @@
 // pi tool registration only. See .agents/cli/vault-frontmatter/spec.mjs for the
 // canonical description, prompt guidelines and parameter set.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { paramsToTypebox, type ToolSpec } from "../_lib/spec-typebox.js";
 // @ts-expect-error — canonical spec is plain ESM JavaScript, resolved at runtime.
 import { spec as rawSpec } from "../../../.agents/cli/vault-frontmatter/spec.mjs";

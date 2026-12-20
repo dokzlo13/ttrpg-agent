@@ -22,7 +22,7 @@ or note rather than a structured record. Examples:
 
 **Use `ttrpg-rules-5etools-query` + `query_5etools` first** when the question is a structured canonical filter:
 "every CR 5–7 fey in MM", "all 3rd-level evocation spells", "rare weapons".
-Use `ttrpg-rules-5etools-native` for class/subclass/feat/background records. qmd is bad at structured filtering.
+Use `ttrpg-rules-5etools-native` for class/subclass/feat/background records.
 
 ## Four collections, one tool
 
@@ -33,7 +33,10 @@ Use `ttrpg-rules-5etools-native` for class/subclass/feat/background records. qmd
 | `archive` | Optional read-only legacy vault under `imports/source-vault/` | only when user explicitly asks for old notes |
 | `transcripts` | Rendered session transcripts under `vault/transcripts/` | only when the user explicitly wants what was *said at the table* |
 
-Default: query `books` first for book/library questions, and `notes` for campaign-note questions. If you need more than one collection, repeat `-c`; **do not comma-join collection names**. Add `archive` only on explicit ask.
+Start with `books` for library questions or `notes` for campaign questions.
+Use a separate `-c` for each collection. Add `archive` only on explicit request.
+Across multiple collections, increase `-n` or run separate searches when a
+larger collection dominates the results.
 
 ### `transcripts` — what was SAID, not what is TRUE
 
@@ -42,7 +45,8 @@ Default: query `books` first for book/library questions, and `notes` for campaig
 never be polluted with hours of verbatim table speech, most of which is jokes,
 rules arguments, and out-of-character chatter.
 
-- `notes` answers **"what is true in the campaign"** — reviewed, authored canon.
+- `notes` contains canon, drafts and prep. Check the note's status and provenance
+  before treating it as established campaign truth.
 - `transcripts` answers **"what was said at the table"** — verbatim speech, with
   a timestamp and a speaker, adjudicating nothing.
 
@@ -53,7 +57,7 @@ transcript over canon, and never silently prefer canon over a recording.
 ```bash
 # Explicit, and only when the question is about table speech
 .agents/bin/qmd search "некромантия Вазгар" -c transcripts
-.agents/bin/qmd get <doc-id>
+.agents/bin/qmd get 'qmd://transcripts/session-id/01-000-015.md:40:15'  # substitute the returned URI and line window
 ```
 
 Quote as `[hh:mm:ss] **Speaker**: …`. If the question already gives a speaker or
@@ -65,8 +69,11 @@ into the response: a single chunk is ~15 minutes of speech.
 
 `vault_frontmatter` (pi tool; `.agents/bin/vault-frontmatter` elsewhere) is a
 read-only scout for YAML/frontmatter facets in
-`vault/notes/` and `vault/library/books/`. Use it as a **scout**, not as proof or
-body-text search.
+`vault/notes/` and `vault/library/books/`. Use it to narrow the search and then
+read the text for evidence. QMD 2.9's `--filter` reads explicitly declared
+`qmd.metadata` fields only. Ordinary top-level YAML such as `status`, `type`,
+`tags` and page numbers still needs the frontmatter scout. A qmd metadata
+query can miss those documents.
 
 Good uses:
 
@@ -111,18 +118,21 @@ qmd supports three search modes. Pick the cheapest one that answers the question
 3. **`.agents/bin/qmd vsearch "<phrase>"`** — pure vector. Rarely the best choice; reach
    for it only when keyword search misses and the question is conceptual.
 
-After a hit, **always `.agents/bin/qmd get <doc-id>`** to pull the full surrounding chunk
-before quoting or summarizing. The list output gives titles, not bodies.
+After a hit, **always use `.agents/bin/qmd get`** before quoting or summarizing.
+Use the returned `qmd://` URI for an exact source path or quote the `#`-prefixed
+docid so the shell won't treat it as a comment. A suffix such as `:40:15`
+retrieves 15 lines starting at line 40. Use a short window for transcripts.
 
 ## Known-path scoping
 
-Qmd filters by collection, not subpath. To search within a known book or notes
-folder, query its collection and retain only the matching qmd URI prefix:
+To search within a known book or notes folder, query its collection and
+retain only hits with the matching qmd URI prefix.
 
 ```bash
-collection="books"; path="the-pit-in-the-forest-v1-2-basic-bx"
+collection="books"
+book_slug="the-pit-in-the-forest-v1-2-basic-bx"
 .agents/bin/qmd search "charcoal burners" -c "$collection" --all --json \
-  | jq --arg p "qmd://$collection/$path/" '[.[]|select(.file|startswith($p))]'
+  | jq --arg p "qmd://$collection/$book_slug/" '[.[]|select(.file|startswith($p))]'
 ```
 
 Verify paths with `.agents/bin/qmd ls <collection>/<path>`. Use the same guard for hybrid
@@ -144,8 +154,8 @@ alone is not proof of absence. Do not create overlapping collections for paths.
 # Combine collections by repeating -c; comma-joined names are invalid
 .agents/bin/qmd query "Dunemark" -c books -c notes
 
-# Pull full chunk
-.agents/bin/qmd get <doc-id>
+# Read a hit using the docid from the search output
+.agents/bin/qmd get '#abc123'
 ```
 
 If nothing relevant is returned, **say so** rather than fabricating. Suggest the
@@ -153,10 +163,11 @@ user might need to ingest the relevant book.
 
 ## Index location & freshness
 
-The index lives at `.cache/xdg/qmd/index.sqlite`, with collection config at `.cache/index/index.yml`. Reusable qmd/Marker models and other heavyweight caches live under project-local `.cache/` — including `.cache/xdg/qmd/models/`, a sibling of the index — and must not be removed during normal qmd/index wipeouts. Inside pi, plain `qmd` commands are made
-project-local automatically via `shellCommandPrefix` loading `.agents/env.sh`.
-After ingesting a book or making large note edits, run `.agents/bin/qmd update` to refresh
-the index.
+The index lives at `.cache/xdg/qmd/index.sqlite`, with collection config at
+`.cache/index/index.yml`. Preserve the model store at `.cache/xdg/qmd/models/`
+and the other heavyweight caches. Use `.agents/bin/qmd` in every harness,
+including pi's noninteractive mode. After a book ingest, follow the CLI's
+ordered `next_steps`. After large note edits, refresh with `.agents/bin/qmd update`.
 
 For major moves/deletions, stale results, collection path problems, duplicated book chunks,
 or full rebuilds, read `ttrpg-system-qmd-maintenance`.

@@ -15,7 +15,7 @@ vault. It parses YAML frontmatter directly from Markdown files under:
 It does not use qmd, does not build an index, does not maintain a cache, and never
 writes files. The Markdown files themselves are the source of truth. It uses the
 local `yaml` npm dependency; install it with
-`npm install --prefix .agents/cli/vault-frontmatter`.
+`.agents/harness bootstrap --apply`.
 
 ## When to use
 

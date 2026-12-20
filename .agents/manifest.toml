@@ -5,7 +5,7 @@
 # Edit here, never there.
 #
 # Hand-authored and NOT generated: .pi/settings.json (provider/packages — pi
-# specific and not derivable), .pi/mcp.json (lifecycle overrides),
+# specific and not derivable), .pi/mcp.json (pi project server settings),
 # .pi/extensions/* (pi-only tool registration), and .claude/settings.local.json
 # (user-owned; the generator and verifier both skip it).
 
@@ -40,7 +40,7 @@ low = { pi = "low", claude = "low" }
 # --- tools ------------------------------------------------------------------
 # Every tool is its own isolated environment; the language is an implementation
 # detail reached through .agents/bin/<name>. `runtime` selects the bootstrap
-# dispatch arm: python -> `uv sync --project`, node -> `npm install --prefix`.
+# dispatch arm: python -> `uv sync --locked --project`, node -> `npm ci --prefix`.
 
 [[tool]]
 name = "qmd"
@@ -138,23 +138,25 @@ codex_startup_timeout_sec = 60
 codex_default_tools_approval_mode = "writes"
 
 # --- vendored upstream checkouts -------------------------------------------
-# Tier L: fetched on first use, never at clone time. `.agents/harness vendor
-# <status|sync|update NAME>`.
+# Use vendor sync explicitly for 5etools. The Foundry launcher also syncs
+# its vendor on first use when the server is absent.
 
 [[vendor]]
 name = "5etools"
 repo = "https://github.com/5etools-mirror-3/5etools-src.git"
-ref = "v2.39.0"
+ref = "v2.42.0"
 dest = ".cache/vendor/5etools"
 env = "TTRPG_5ETOOLS_DIR"
-size_hint = "~190 MB"
+size_hint = "~440 MB with Git history"
 
 [[vendor]]
 name = "foundry-vtt-mcp"
 repo = "https://github.com/TheStranjer/foundry-vtt-mcp.git"
-ref = "a9a132dd83ab9a58e6b4d5d4a095bc72032ca38b"
+ref = "9aa3ef7ccce5bdc332cf05a44139266082522db9"
 dest = ".cache/vendor/foundry-vtt-mcp"
-build = 'FOUNDRY_MCP_REF="$VENDOR_REF" FOUNDRY_MCP_UPSTREAM_DIR="$VENDOR_DIR" "$TTRPG_ROOT/.agents/cli/foundry-mcp/install.sh"'
+# Upstream prepare needs its pinned TypeScript compiler even in production.
+# Refresh compatible runtime dependencies and omit build tools afterwards.
+build = 'npm ci --include=dev --no-audit --no-fund && npm update --omit=dev --no-save --package-lock=false --no-audit --no-fund && test -f build/server.js'
 env = "FOUNDRY_MCP_UPSTREAM_DIR"
 size_hint = "~200 MB after build"
 
@@ -217,7 +219,7 @@ skill = "ttrpg-foundry-statblock-importer"
 
 [[prompt]]
 name = "illustrate"
-description = "Generate one TTRPG visual asset with OpenAI image generation."
+description = "Illustrate an explicit request using native generation when available and save the image with its asset note."
 argument_hint = "[subject to illustrate]"
 tier = "primary"
 effort = "medium"
@@ -239,6 +241,29 @@ tier = "primary"
 effort = "medium"
 skill = "ttrpg-create-readaloud"
 
+# --- pi specialists --------------------------------------------------------
+# Bodies live in .agents/agents/<name>.md. Extension paths in the generated
+# frontmatter resolve relative to the agent in .pi/agents/. Foreground
+# children need their own providers even when the parent has those tools.
+
+[[pi_agent]]
+name = "researcher"
+description = "Read-only research across the local library, campaign notes and requested external sources."
+tier = "fast"
+effort = "medium"
+tools = ["read", "grep", "find", "ls", "bash", "query_5etools", "vault_frontmatter", "web_search", "fetch_content", "get_search_content"]
+extensions = ["../extensions/query-5etools/index.ts", "../extensions/vault-frontmatter/index.ts", "../npm/node_modules/pi-web-access/dist/index.js"]
+skills = ["ttrpg-vault-navigation", "ttrpg-library-search"]
+
+[[pi_agent]]
+name = "statblock-converter"
+description = "Convert a single non-5e monster to a 2014 or 2024 statblock and prepare plain Foundry importer text."
+tier = "primary"
+effort = "high"
+tools = ["read", "grep", "find", "ls", "write", "query_5etools"]
+extensions = ["../extensions/query-5etools/index.ts"]
+skills = ["ttrpg-vault-navigation", "ttrpg-rules-5etools-query", "ttrpg-rules-osr-to-5e", "ttrpg-foundry-statblock-importer", "ttrpg-foundry-enrichers", "ttrpg-vault-authoring"]
+
 # --- multi-agent chains -----------------------------------------------------
 
 [[chain]]
@@ -256,7 +281,7 @@ probe = ["git", "--version"]
 [[prereq]]
 name = "node"
 probe = ["node", "--version"]
-min = "22"
+min = "24"
 
 [[prereq]]
 name = "npm"
@@ -324,7 +349,7 @@ trigger = "first `.agents/bin/craig-stt transcribe` or `setup`"
 
 [[lazy]]
 name = "5etools mirror"
-size = "~190 MB"
+size = "~440 MB with Git history"
 path = ".cache/vendor/5etools"
 trigger = "`.agents/harness vendor sync 5etools`"
 
@@ -341,7 +366,7 @@ detect = ["pi", "--version"]
 skills = "native"           # pi reads .agents/skills directly
 prompts = ".pi/prompts"     # generated: canonical body CONCATENATED + frontmatter
 agents = ".pi/agents"
-chains = ".pi/chains"
+workflows = ".pi/workflows"
 
 [harness.claude]
 detect = ["claude", "--version"]

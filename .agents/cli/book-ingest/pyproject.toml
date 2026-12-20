@@ -6,14 +6,16 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "click>=8.1",
-    # Marker 2 changes model ownership/device configuration to Surya servers;
-    # keep the validated 1.x converter until that integration is migrated.
+    # Marker 2 uses a different GPU inference service and processor API.
+    # The in-process 1.x converter also requires OpenAI SDK 1.x.
     "marker-pdf>=1.10.2,<2",
     "markdown-it-py>=4.2,<5",
     "openai>=1.109.1,<2",
-    "pymupdf>=1.24,<2",
+    "pymupdf>=2.3,<3",
     "python-dotenv>=1.0,<2",
     "pyyaml>=6.0",
+    # Marker 1.10.2 imports six in its Markdown renderer without declaring it.
+    "six>=1.17,<2",
 ]
 
 [project.scripts]
@@ -38,7 +40,7 @@ dev = [
 # --- Ruff: lint + format --------------------------------------------------
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py312"
 src = ["src", "tests"]
 extend-exclude = [".venv", "build", "dist"]
 
@@ -76,7 +78,7 @@ indent-style = "space"
 
 # --- Mypy: type checking --------------------------------------------------
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 files = ["src/book_ingest", "tests"]
 strict_optional = true
 warn_unused_ignores = true
@@ -89,7 +91,7 @@ show_column_numbers = true
 pretty = true
 
 [[tool.mypy.overrides]]
-module = ["yaml", "click", "marker.*", "openai", "fitz"]
+module = ["yaml", "click", "marker.*", "openai", "pymupdf"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

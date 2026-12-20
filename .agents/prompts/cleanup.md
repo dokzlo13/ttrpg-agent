@@ -1,6 +1,8 @@
 # /cleanup
 
-You are handling a potentially destructive data cleanup request. Load and follow the `ttrpg-system-data-cleanup` skill.
+You are handling a potentially destructive data cleanup request. Check
+`ttrpg-vault-navigation` for data boundaries before inventory. Follow
+`ttrpg-system-data-cleanup` for scope, confirmation and execution.
 
 Do **not** delete anything just because this prompt was invoked.
 
@@ -9,19 +11,19 @@ Do **not** delete anything just because this prompt was invoked.
 
    | Scope | Deletes |
    |---|---|
-   | `search-index` | `.cache/xdg/qmd/index.sqlite*`, named files only |
+   | `search-index` | `.cache/xdg/qmd/index.sqlite{,-shm,-wal}`, named files only |
    | `all-index-caches` | the above plus `.cache/index/index.yml` |
-   | `active-notes` | `vault/notes/` or selected note markdown |
+   | `active-notes` | Selected content in `vault/notes/`. Played-session records require explicit scope. |
    | `ingested-books` | generated folders in `vault/library/books/` |
    | `book-ingest-backups` | stale `.<slug>.<timestamp>.bak` artifacts |
-   | `vault-content` | active vault content, preserving `vault/.obsidian/` |
+   | `vault-content` | active vault content, preserving `vault/.obsidian/`, `vault/notes/sessions/` and `vault/transcripts/` |
    | `imports-books` | source PDFs/EPUBs in `imports/books/` |
    | `imports-source-vault` | legacy archive import |
    | `imports-fvtt-data` | Foundry exports in `imports/fvtt-data/` |
    | `imports-all` | the three `imports/` scopes above |
-   | `transcripts-rendered` | rendered `vault/transcripts/<session-id>/` folders only |
-   | `session-derived` | API-regenerable sidecars under `.cache/sessions/<id>/` and `scratch/` |
-   | `session-audio-prune` | **not an `rm` scope** — `.agents/bin/session-ingest prune` reclaims `pcm/`, `stt/`, `source/extracted/` |
+   | `transcripts-rendered` | Explicitly inventoried rendered session directories with valid IDs only. Preserve unrelated folders and links. |
+   | `session-derived` | Named derived sidecars under `.cache/sessions/<id>/`. Preserve the adoption link, freeze record and scratch datasets. |
+   | `session-audio-prune` | Use `.agents/bin/session-ingest prune --session <id> --dry-run` first. Only decoded PCM and extracted audio are reclaimable. Preserve the STT cache and source archive. |
    | `session-corpus:<id>` | **nuclear, double confirmation** — one session's dataset *including* `source/`, its sidecars, and its rendered transcript |
    | `full-data-reset` | `vault-content` + `imports-all` + `all-index-caches` |
    | `custom-paths` | only explicit allowed paths under the data roots |
@@ -40,8 +42,11 @@ Do **not** delete anything just because this prompt was invoked.
      **every** scope, `custom-paths` included. The one exception is
      `session-corpus:<id>` for the archive; the two `_*.yaml` files have no
      deletion path at all.
-   - No session scope is part of `full-data-reset`, and none is implied by
-     "reset the data". Never `rm` inside a dataset directory — space comes back
+   - Preserve scratch runs linked to active or historical adoptions.
+     Promotion keeps datasets at their existing paths. Preserve played-session
+     records in `vault/notes/sessions/` unless the user names the exact note
+     and confirms it. No session scope is part of
+     `full-data-reset`. Never `rm` inside a dataset directory — space comes back
      through `.agents/bin/session-ingest prune`, and if it refuses, that is the
      answer.
 2. If the scope is missing or ambiguous, ask the user to choose one or more scopes. Do not proceed.
@@ -50,9 +55,9 @@ Do **not** delete anything just because this prompt was invoked.
    `session-corpus:<id>` needs a **second**, separate acknowledgement in the
    user's own words that the source recording is gone for good — never accept
    both in the same message.
-5. Only after exact confirmation, execute the matching destructive command pattern from `ttrpg-system-data-cleanup` as its own shell command. Write the manifest to `/tmp` **first** — a block that deletes without one is a bug; stop and report it.
+5. Only after exact confirmation, execute the matching destructive command pattern from `ttrpg-system-data-cleanup` as its own shell command. Verify the repository root and write the complete inventory to a private manifest in `/tmp` first. Abort before deletion if any check or write fails or the targets differ from the approved list.
 6. Recreate the expected structure with `source ./.agents/env.sh` before any qmd work; do not hand-write a `mkdir -p` list and do not rely on tracked placeholder files.
 7. Refresh qmd in a separate shell command when relevant. If qmd fails, inspect/report; do not rerun destructive cleanup without fresh confirmation.
-8. Report the manifest path in `/tmp`, and confirm the expensive and irreplaceable classes are unchanged. After a session cleanup under WSL, say that the VHDX does not shrink on its own, so the space will not appear on the Windows side.
+8. Report the manifest path in `/tmp` and verify all protected data outside the confirmed scope. On WSL, distinguish free space inside Linux from Windows space actually recovered. The VHDX may remain large. Leave shutdown and compaction to the owner.
 
 User input: $@

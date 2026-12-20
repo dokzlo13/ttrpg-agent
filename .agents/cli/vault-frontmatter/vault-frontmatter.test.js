@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { runVaultFrontmatter } from "./vault-frontmatter.js";
 
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "vault-frontmatter-"));
+process.on("exit", () => fs.rmSync(cwd, { recursive: true, force: true }));
 const bookDir = path.join(cwd, "vault", "library", "books", "heroes-of-horror");
 const notesDir = path.join(cwd, "vault", "notes", "sessions");
 fs.mkdirSync(bookDir, { recursive: true });
@@ -175,6 +177,16 @@ function write(relPath, text) {
     () => runVaultFrontmatter({ action: "inspect", path: "imports/books/foo.md" }, cwd),
     /outside allowed vault roots/,
   );
+}
+
+{
+  const stdout = execFileSync(process.execPath, [
+    path.join(import.meta.dirname, "cli.mjs"), "--action", "fields", "--collection", "books",
+    "--limit", "1", "--output", "json",
+  ], { env: { TTRPG_ROOT: cwd }, encoding: "utf8" });
+  const fields = JSON.parse(stdout);
+  assert.equal(fields.truncated, true);
+  assert.equal(fields.returnedCount, 1);
 }
 
 console.log("vault-frontmatter tests passed");

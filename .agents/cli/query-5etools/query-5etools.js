@@ -3,7 +3,6 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const RULESET_2024_SOURCES = new Set(["XPHB", "XDMG", "XMM"]);
 const VALID_ENTITY_TYPES = new Set(["creature", "spell", "item"]);
 const VALID_OUTPUTS = new Set(["summary", "json", "markdown"]);
 const VALID_RULESETS = new Set(["2014", "2024", "either"]);
@@ -13,14 +12,10 @@ const DATASET_DEFS = {
     indexPath: "data/bestiary/index.json",
     key: "monster",
   },
-  spell: {
-    indexPath: "data/spells/index.json",
-    key: "spell",
-  },
   item: {
     files: [
       { path: "data/items.json", keys: ["item"] },
-      { path: "data/items-base.json", keys: ["baseitem", "itemGroup"] },
+      { path: "data/items-base.json", keys: ["baseitem"] },
     ],
   },
 };
@@ -127,7 +122,7 @@ async function import5etoolsModule(repoRoot, relPath) {
   return import(href);
 }
 
-async function initialize5etools() {
+export async function initialize5etools() {
   const repoRoot = getRepoRoot();
   const dataDir = path.join(repoRoot, "data");
   try {
@@ -154,7 +149,9 @@ async function initialize5etools() {
       nodeUtil.patchLoadJson();
       return {
         repoRoot,
+        DataUtil: globalThis.DataUtil,
         Parser: globalThis.Parser,
+        Renderer: globalThis.Renderer,
         RendererMarkdown: globalThis.RendererMarkdown,
       };
     })();
@@ -200,6 +197,9 @@ async function loadDataset(entityType) {
       for (const entry of entries) records.push(withProvenance(entry, rel));
     }
   } else {
+    // Both item kind filters and Markdown rely on the native reference tables.
+    // Without them even a successful render can throw later on a timer.
+    await withRepoCwd(repoRoot, () => env.Renderer.item.pPopulatePropertyAndTypeReference());
     for (const fileDef of def.files) {
       const abs = path.join(repoRoot, fileDef.path);
       const rel = path.relative(repoRoot, abs).replaceAll(path.sep, "/");
@@ -213,17 +213,6 @@ async function loadDataset(entityType) {
 
   datasetCache.set(entityType, records);
   return records;
-}
-
-function is2024Source(source) {
-  return RULESET_2024_SOURCES.has(`${source || ""}`.toUpperCase());
-}
-
-function sourceRank(source, preferRuleset) {
-  if (preferRuleset === "either") return 0;
-  const is2024 = is2024Source(source);
-  if (preferRuleset === "2024") return is2024 ? 0 : 1;
-  return is2024 ? 1 : 0;
 }
 
 function toFractionalNumber(value) {
@@ -280,15 +269,8 @@ function matchesAny(value, expectedValues) {
   return expectedValues.some(expected => hay === expected.toLowerCase());
 }
 
-function normalizeCreatureType(mon) {
-  const type = mon.type;
-  if (typeof type === "string") return type;
-  return type?.type || "";
-}
-
-function normalizeCreatureSize(mon) {
-  const size = Array.isArray(mon.size) ? mon.size[0] : mon.size;
-  return `${size || ""}`;
+function creatureSizes(mon) {
+  return normalizeArray(mon.size).map(size => globalThis.Parser.sizeAbvToFull(size));
 }
 
 function normalizeCreatureAlignment(mon) {
@@ -311,41 +293,32 @@ function spellClassNames(spell) {
 function spellSchoolAliases(spell) {
   const raw = `${spell.school || ""}`;
   const values = new Set([raw.toLowerCase()]);
+  if (raw === globalThis.Parser.SKL_ABV_EVO) values.add("evo");
   try {
     values.add(globalThis.Parser.spSchoolAbvToFull(raw).toLowerCase());
   } catch {}
   return [...values].filter(Boolean);
 }
 
+function needsConcentration(spell) {
+  return spell.duration?.some(duration => duration.concentration);
+}
+
 function itemKinds(item) {
-  if (item.wondrous) return ["wondrous"];
-  if (item.staff) return ["staff"];
-  if (item.poison) return ["poison"];
-  if (item.ammo) return ["ammunition"];
-  const typeMap = {
-    A: ["armor"],
-    AF: ["ammunition"],
-    G: ["adventuring gear"],
-    INS: ["instrument"],
-    LA: ["armor"],
-    M: ["melee weapon", "weapon"],
-    MA: ["armor"],
-    P: ["potion"],
-    R: ["ranged weapon", "weapon"],
-    RD: ["rod"],
-    RG: ["ring"],
-    S: ["shield", "armor"],
-    SC: ["scroll"],
-    SCF: ["spellcasting focus"],
-    ST: ["staff"],
-    T: ["tool"],
-    TAH: ["tack and harness"],
-    TG: ["trade good"],
-    VEH: ["vehicle"],
-    WD: ["wand"],
-    W: ["weapon"],
-  };
-  return typeMap[item.type] || [`${item.type || ""}`.toLowerCase()];
+  const kinds = [];
+  if (item.wondrous) kinds.push("wondrous");
+  if (item.staff) kinds.push("staff");
+  if (item.poison) kinds.push("poison");
+  if (item.ammo) kinds.push("ammunition");
+  for (const type of [item.type, item.typeAlt].filter(Boolean)) {
+    kinds.push(globalThis.Renderer.item.getItemTypeName(type));
+    // Type UIDs can include the source, e.g. M|XPHB.
+    const { abbreviation } = globalThis.DataUtil.itemType.unpackUid(type);
+    if (["M", "R"].includes(abbreviation)) kinds.push("weapon");
+    if (["HA", "MA", "LA", "S"].includes(abbreviation)) kinds.push("armor");
+    if (["AIR", "SHP", "SPC", "VEH"].includes(abbreviation)) kinds.push("vehicle");
+  }
+  return kinds;
 }
 
 function normalizeItemKind(item) {
@@ -358,7 +331,7 @@ function itemRequiresAttunement(item) {
 
 function matchesRuleset(source, preferRuleset) {
   if (preferRuleset === "either") return true;
-  return preferRuleset === "2024" ? is2024Source(source) : !is2024Source(source);
+  return globalThis.SourceUtil.isClassicSource(source) === (preferRuleset === "2014");
 }
 
 function matchesEntity(record, query) {
@@ -368,8 +341,8 @@ function matchesEntity(record, query) {
 
   if (query.entityType === "creature") {
     if (!matchesRange(record.cr, query.cr)) return false;
-    if (query.type.length && !query.type.some(type => normalizeCreatureType(record).toLowerCase() === type.toLowerCase())) return false;
-    if (query.size.length && !query.size.some(size => normalizeCreatureSize(record).toLowerCase() === size.toLowerCase())) return false;
+    if (query.type.length && !globalThis.Parser.monTypeToFullObj(record.type).types.some(type => matchesAny(type, query.type))) return false;
+    if (query.size.length && ![...normalizeArray(record.size), ...creatureSizes(record)].some(size => matchesAny(size, query.size))) return false;
     if (query.alignment.length) {
       const alignment = normalizeCreatureAlignment(record).toLowerCase();
       if (!query.alignment.some(expected => alignment.includes(expected.toLowerCase()))) return false;
@@ -390,7 +363,7 @@ function matchesEntity(record, query) {
       const classes = spellClassNames(record).map(it => it.toLowerCase());
       if (!query.class.some(cls => classes.includes(cls.toLowerCase()))) return false;
     }
-    if (query.concentration && !record.concentration) return false;
+    if (query.concentration && !needsConcentration(record)) return false;
     if (query.ritual && !record.meta?.ritual) return false;
   }
 
@@ -411,9 +384,6 @@ function matchesEntity(record, query) {
 
 function sortResults(results, query) {
   results.sort((a, b) => {
-    const rankDiff = sourceRank(a.source, query.preferRuleset) - sourceRank(b.source, query.preferRuleset);
-    if (rankDiff) return rankDiff;
-
     const exactA = query.name ? `${a.name || ""}`.toLowerCase() === query.name.toLowerCase() : false;
     const exactB = query.name ? `${b.name || ""}`.toLowerCase() === query.name.toLowerCase() : false;
     if (exactA !== exactB) return exactA ? -1 : 1;
@@ -440,20 +410,8 @@ function formatCr(record) {
 }
 
 function formatCreatureSummary(record) {
-  const typeText = (() => {
-    try {
-      return globalThis.Parser.monTypeToFullObj(record.type).asText;
-    } catch {
-      return normalizeCreatureType(record) || "creature";
-    }
-  })();
-  const sizeText = (() => {
-    try {
-      return globalThis.Parser.sizeAbvToFull(normalizeCreatureSize(record));
-    } catch {
-      return normalizeCreatureSize(record);
-    }
-  })();
+  const typeText = globalThis.Parser.monTypeToFullObj(record.type).asText;
+  const sizeText = creatureSizes(record).join(" or ");
   const alignment = normalizeCreatureAlignment(record);
   return `- **${record.name}** (${sourceLabel(record)}; CR ${formatCr(record)}; ${sizeText} ${typeText}; ${alignment})`;
 }
@@ -467,7 +425,7 @@ function formatSpellSummary(record) {
     }
   })();
   const classes = spellClassNames(record);
-  const extras = [record.concentration ? "concentration" : null, record.meta?.ritual ? "ritual" : null].filter(Boolean);
+  const extras = [needsConcentration(record) ? "concentration" : null, record.meta?.ritual ? "ritual" : null].filter(Boolean);
   return `- **${record.name}** (${sourceLabel(record)}; ${levelSchool}${classes.length ? `; ${classes.join(", ")}` : ""}${extras.length ? `; ${extras.join(", ")}` : ""})`;
 }
 
@@ -509,13 +467,7 @@ async function renderMarkdownRecord(record, query) {
   }
   if (query.entityType === "item") {
     try {
-      return await withRepoCwd(repoRoot, async () => {
-        // Raw item loading does not initialize the native renderer's reference
-        // tables. Missing properties otherwise throw on a later timer, outside
-        // this catch, after the CLI has already printed incomplete Markdown.
-        await globalThis.Renderer.item.pPopulatePropertyAndTypeReference();
-        return globalThis.RendererMarkdown.item.getCompactRenderedString(record);
-      });
+      return await withRepoCwd(repoRoot, () => globalThis.RendererMarkdown.item.getCompactRenderedString(record));
     } catch {
       return formatItemSummary(record);
     }

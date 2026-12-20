@@ -13,14 +13,18 @@ skill: ttrpg-library-search
 Open-ended search across the full local library. Use when the user's question
 isn't structured (otherwise prefer `/find-monster` or a direct `query_5etools`).
 
-1. **Decide the collection scope.**
+1. **Load `ttrpg-vault-navigation` and decide the collection scope.**
    - For book/reference questions, start with `-c books`.
    - For campaign-note questions, use `-c notes`.
    - If both are needed, repeat flags: `-c books -c notes` (never `books,notes`).
    - If the user says "in my old notes", add `-c archive`.
+   - For what was said at the table, follow `ttrpg-session-ingest` with
+     `-c transcripts` or `.agents/bin/session-ingest grep`. Cite the speaker
+     and time. Keep table speech separate from campaign truth.
 
 2. **Optionally scout frontmatter when the request is broad.**
-   - Use `vault_frontmatter` for broad/thematic or unclear scope: tags, `type`,
+   - For active notes and books, use `vault_frontmatter` if exposed or
+     `.agents/bin/vault-frontmatter` to scout tags, `type`,
      `status`, `source`, `book`, `section`, `page_start`, `system`/`systems`.
    - Good: "horror advice in Heroes of Horror", "draft session prep notes",
      "what kinds of material does this book contain?"
@@ -34,7 +38,7 @@ isn't structured (otherwise prefer `/find-monster` or a direct `query_5etools`).
    - Last-resort conceptual → `.agents/bin/qmd vsearch`.
 
 4. **Run it.** Take the top 3–5 hits, then `.agents/bin/qmd get` each to see surroundings
-   before quoting. **Never** quote a chunk without reading the full context —
+   before summarizing or quoting. **Never** quote a chunk without reading the full context —
    you'll misattribute or miss a critical preceding sentence.
 
 5. **Report back** with:

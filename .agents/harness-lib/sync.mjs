@@ -67,6 +67,27 @@ function effortLevel(manifest, effort, harness) {
   return entry[harness];
 }
 
+// Never read or overwrite a generated file through a symlink. Claude skill
+// links themselves are intentional, so check only their containing directory.
+function outputSymlink(root, rel) {
+  const parts = rel.split("/");
+  if (path.isAbsolute(rel) || parts.includes("..")) {
+    throw new Error(`adapter path outside project: ${rel}`);
+  }
+  let current = root;
+  for (const part of parts) {
+    current = path.join(current, part);
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) break;
+    if (stat.isSymbolicLink()) return current;
+  }
+}
+
+function checkOutputPath(root, rel) {
+  const linked = outputSymlink(root, rel);
+  if (linked) throw new Error(`refusing symlinked adapter path: ${linked}`);
+}
+
 // ---------------------------------------------------------------------------
 // skills: .claude/skills/<name> -> symlink into .agents/skills/<name>
 
@@ -82,6 +103,7 @@ export function skillNames(root) {
 export function syncClaudeSkills(root, { apply }) {
   const names = skillNames(root);
   const dir = path.join(root, ".claude/skills");
+  checkOutputPath(root, ".claude/skills");
   if (apply) fs.mkdirSync(dir, { recursive: true });
 
   const results = [];
@@ -324,7 +346,32 @@ export function genClaudeMd(root, manifest) {
 }
 
 // ---------------------------------------------------------------------------
-// creative-brainstorm chain: four artifacts from one spec
+// Pi-only specialists. Like the prompt templates, routing lives in the
+// manifest, and the instruction bodies stay readable as ordinary Markdown.
+export function genPiAgents(root, manifest) {
+  for (const agent of manifest.pi_agent ?? []) {
+    const source = `.agents/agents/${agent.name}.md`;
+    const body = fs.readFileSync(path.join(root, source), "utf8");
+    const fm = [
+      "---",
+      `name: ${agent.name}`,
+      `description: ${yamlString(agent.description)}`,
+      `model: ${tierModel(manifest, agent.tier, "pi")}`,
+      `thinking: ${effortLevel(manifest, agent.effort, "pi")}`,
+      `tools: ${agent.tools.join(", ")}`,
+      `extensions: ${agent.extensions.join(", ")}`,
+      `skills: ${agent.skills.join(", ")}`,
+      "inheritProjectContext: true",
+      "inheritSkills: true",
+      "maxSubagentDepth: 0",
+      "---",
+      "",
+    ].join("\n");
+    record(`.pi/agents/${agent.name}.md`, fm + mdBanner(source) + "\n" + body);
+  }
+}
+
+// creative-brainstorm: two workflows and two pi personas from one spec
 
 function candidateSchema(spec) {
   const props = {};
@@ -369,52 +416,48 @@ export function genChain(root, manifest) {
     const spec = JSON.parse(fs.readFileSync(path.join(root, entry.spec), "utf8"));
     const schema = candidateSchema(spec);
 
-    // --- pi chain JSON ---
-    const chain = {
-      _generated: `${BANNER}${entry.spec}`,
-      name: spec.name,
-      description: spec.description,
-      chain: [
-        {
-          phase: "Divergence",
-          label: "Four creative lenses",
-          parallel: spec.lenses.map((lens) => ({
-            agent: spec.personas.ideator.name,
-            as: lens.id,
-            skill: false,
-            reads: false,
-            progress: false,
-            task: lensTask(spec, lens),
-            outputSchema: schema,
-            acceptance: false,
-          })),
-          concurrency: spec.concurrency,
-          failFast: false,
-          worktree: false,
-        },
-        {
-          agent: spec.personas.curator.name,
-          phase: "Curation",
-          label: "Diverse shortlist",
-          skill: false,
-          reads: false,
-          progress: false,
-          task: [
-            "CREATIVE BRIEF",
-            "{task}",
-            "",
-            ...spec.lenses.flatMap((lens) => [
-              `ANONYMIZED CANDIDATE BATCH ${lens.id.replace(/^batch_/, "").toUpperCase()}`,
-              `{outputs.${lens.id}}`,
-              "",
-            ]),
-            spec.curatorTask,
-          ].join("\n"),
-          acceptance: false,
-        },
-      ],
-    };
-    record(`.pi/chains/${spec.name}.chain.json`, JSON.stringify(chain, null, 2) + "\n");
+    const schemaJS = JSON.stringify(schema, null, 2);
+    const lensesJS = JSON.stringify(
+      spec.lenses.map((lens) => ({ id: lens.id, title: lens.title, task: lensTask(spec, lens) })),
+      null, 2,
+    );
+
+    // pi-subagents executes a JS statement body with runs and args in scope.
+    // Only the candidate payload goes to the curator, never run metadata.
+    const workflow = [
+      jsBanner(entry.spec),
+      `const schema = ${schemaJS};`,
+      `const lenses = ${lensesJS};`,
+      'const brief = args.task;',
+      'if (typeof brief !== "string" || !brief.trim()) {',
+      '  throw new Error("creative-brainstorm needs a self-contained brief in args.task");',
+      '}',
+      "",
+      'const batches = await runs.all(lenses.map(lens => ({',
+      "  key: lens.id,",
+      `  agent: ${JSON.stringify(spec.personas.ideator.name)},`,
+      '  task: lens.task.replace("{task}", () => brief),',
+      "  outputSchema: schema,",
+      "  acceptance: false,",
+      "})));",
+      'if (batches.length !== lenses.length) throw new Error("Missing creative batches");',
+      "const pool = batches.map((result, index) => {",
+      "  if (!result.ok || !Array.isArray(result.structuredOutput?.candidates)) {",
+      '    throw new Error("Missing creative batch " + lenses[index].id);',
+      "  }",
+      "  return JSON.stringify(result.structuredOutput.candidates);",
+      '}).join("\\n");',
+      "",
+      'const shortlist = await runs.run("curation", {',
+      `  agent: ${JSON.stringify(spec.personas.curator.name)},`,
+      `  task: ["CREATIVE BRIEF", brief, "", "ANONYMIZED CANDIDATES", pool, "", ${JSON.stringify(spec.curatorTask)}].join("\\n"),`,
+      "  acceptance: false,",
+      "});",
+      'if (!shortlist.ok || !shortlist.output?.trim()) throw new Error("Creative curation failed");',
+      "return shortlist.output;",
+      "",
+    ].join("\n");
+    record(`.pi/workflows/${spec.name}.js`, workflow);
 
     // --- pi agent personas ---
     for (const persona of [spec.personas.ideator, spec.personas.curator]) {
@@ -426,15 +469,16 @@ export function genChain(root, manifest) {
         `description: ${yamlString(persona.description)}`,
         `model: ${tierModel(manifest, persona.tier, "pi")}`,
         `thinking: ${effortLevel(manifest, persona.effort, "pi")}`,
-        // Preserve pi's exact tool contract.
-        `tools: ${persona.structuredOutput ? "structured_output" : "none"}`,
+        // An empty allowlist denies ordinary tools. pi-subagents injects
+        // structured_output only for a child launched with outputSchema.
+        "tools:",
         "extensions:",
         "systemPromptMode: replace",
         "inheritProjectContext: false",
         "inheritSkills: false",
         "defaultContext: fresh",
         "maxSubagentDepth: 0",
-        "completionGuard: false",
+        "defaultProgress: false",
         "---",
         "",
       ].join("\n");
@@ -461,12 +505,8 @@ export function genChain(root, manifest) {
       "",
       `const IDEATOR = ${JSON.stringify(spec.personas.ideator.body)};`,
       `const CURATOR = ${JSON.stringify(spec.personas.curator.body)};`,
-      `const SCHEMA = ${JSON.stringify(schema, null, 2)};`,
-      `const LENSES = ${JSON.stringify(
-        spec.lenses.map((l) => ({ id: l.id, title: l.title, task: lensTask(spec, l) })),
-        null,
-        2,
-      )};`,
+      `const SCHEMA = ${schemaJS};`,
+      `const LENSES = ${lensesJS};`,
       "",
       "// `args` is the creative brief. The main agent is expected to have gathered",
       "// and verified the relevant context already and to pass a self-contained brief.",
@@ -478,7 +518,7 @@ export function genChain(root, manifest) {
       "phase(\"Divergence\");",
       "const batches = await parallel(",
       "  LENSES.map((lens) => () =>",
-      "    agent(`${IDEATOR}\\n\\n${lens.task.replace(\"{task}\", brief)}`, {",
+      "    agent(`${IDEATOR}\\n\\n${lens.task.replace(\"{task}\", () => brief)}`, {",
       "      label: `lens:${lens.id}`,",
       '      phase: "Divergence",',
       "      schema: SCHEMA,",
@@ -517,6 +557,7 @@ export function genChain(root, manifest) {
 
 export function generateAll(root, manifest) {
   resetPlan();
+  genPiAgents(root, manifest);
   genPiPrompts(root, manifest);
   genClaudeCommands(root, manifest);
   genMcpJson(root, manifest);
@@ -527,34 +568,44 @@ export function generateAll(root, manifest) {
   return planned();
 }
 
-// Directories whose *entire* matching contents are generated. Anything here
-// that the current plan does not produce is an orphan: a renamed or deleted
-// prompt/chain otherwise leaves a working /npc command behind forever, and the
-// drift check (plan -> disk) cannot see it because it only walks the plan.
+// Check for generated files missing from the plan. Some directories can
+// contain local agents or workflows, so require our generator banner there.
 const GENERATED_DIRS = [
   { dir: ".claude/commands", test: (f) => f.endsWith(".md") },
   { dir: ".claude/workflows", test: (f) => f.endsWith(".js") },
   { dir: ".pi/prompts", test: (f) => f.endsWith(".md") },
-  { dir: ".pi/chains", test: (f) => f.endsWith(".chain.json") },
-  { dir: ".pi/agents", test: (f) => f.startsWith("creative-") && f.endsWith(".md") },
+  { dir: ".pi/workflows", test: (f) => f.endsWith(".js"), marker: `// ${BANNER}` },
+  { dir: ".pi/agents", test: (f) => f.endsWith(".md"), marker: `\n---\n<!-- ${BANNER}` },
+  // Retire only old generated JSON workflows; leave private Pi chains alone.
+  { dir: ".pi/chains", test: (f) => f.endsWith(".chain.json"), marker: `"_generated": "${BANNER}` },
 ];
 
 export function orphanedArtifacts(root, plan) {
   const produced = new Set(plan.map((p) => p.rel));
   const orphans = [];
-  for (const { dir, test } of GENERATED_DIRS) {
+  for (const { dir, test, marker } of GENERATED_DIRS) {
     const abs = path.join(root, dir);
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) continue;
+    if (outputSymlink(root, dir)) continue;
+    if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) continue;
     for (const f of fs.readdirSync(abs)) {
       if (!test(f)) continue;
       const rel = `${dir}/${f}`;
-      if (!produced.has(rel)) orphans.push(rel);
+      if (produced.has(rel)) continue;
+      if (marker) {
+        const file = path.join(abs, f);
+        if (!fs.lstatSync(file).isFile() || !fs.readFileSync(file, "utf8").includes(marker)) continue;
+      }
+      orphans.push(rel);
     }
   }
   return orphans.sort();
 }
 
 export function writePlan(root, plan) {
+  // Validate the entire plan before the first mkdir/write. A late refusal
+  // must leave earlier adapters and external files untouched.
+  checkOutputPath(root, ".claude/skills");
+  for (const { rel } of plan) checkOutputPath(root, rel);
   const written = [];
   for (const { rel, contents } of plan) {
     const abs = path.join(root, rel);

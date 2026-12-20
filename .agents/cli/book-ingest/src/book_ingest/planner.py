@@ -169,9 +169,9 @@ class _PackedSegment:
 
 
 def _raw_candidates_pdf_outline(pdf: Path) -> list[_RawCandidate]:
-    import fitz
+    import pymupdf
 
-    with fitz.open(str(pdf)) as doc:
+    with pymupdf.open(str(pdf)) as doc:
         toc = doc.get_toc(simple=True)
 
     headers: list[_RawCandidate] = []

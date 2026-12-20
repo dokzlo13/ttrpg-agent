@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import pytest
+import pymupdf
 
 from book_ingest.planner import (
     _candidates_markdown_toc_links,
@@ -39,14 +39,29 @@ def _markdown_toc() -> str:
 
 
 def test_pdf_outline_empty_outline_returns_empty(tmp_path):
-    fitz = pytest.importorskip("fitz")
     pdf = tmp_path / "empty-outline.pdf"
-    doc = fitz.open()
-    doc.new_page()
-    doc.save(str(pdf))
-    doc.close()
+    with pymupdf.open() as doc:
+        doc.new_page()
+        doc.save(str(pdf))
 
     assert _candidates_pdf_outline(pdf, 1, "Empty Outline") == []
+
+
+def test_pdf_bookmarks_take_precedence_over_marker_toc(tmp_path):
+    pdf = tmp_path / "bookmarked.pdf"
+    with pymupdf.open() as doc:
+        for _ in range(6):
+            doc.new_page()
+        doc.set_toc([[1, "The Approach", 1], [1, "The Vault", 4]])
+        doc.save(str(pdf))
+
+    plans, source, _ = plan_sections(pdf, [_toc("Marker Title", 0, 1)], 6, "Sample Book")
+
+    assert source == "pdf-outline"
+    assert [(p.title, p.page_start, p.page_end) for p in plans] == [
+        ("The Approach", 0, 2),
+        ("The Vault", 3, 5),
+    ]
 
 
 def test_markdown_toc_links_happy_path():

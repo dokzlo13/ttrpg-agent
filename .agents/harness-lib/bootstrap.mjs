@@ -1,10 +1,7 @@
 // Harness-agnostic bootstrap. All the mechanical work of getting a clone
 // usable, with no conversation and no harness assumptions.
 //
-// The old /bootstrap prompt WAS the pi install wizard (`npm install -g
-// @mariozechner/pi-coding-agent`, `~/.pi/web-search.json`, `.pi/extensions/*`
-// file checks). That could not be shared, and writing one per harness would
-// triplicate it. The logic lives here; the harnesses only supply conversation.
+// The three harnesses share the same probes and project-local installers.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -14,7 +11,7 @@ import { bash, contractEnv, run, runLoud } from "./exec.mjs";
 const PASS = "PASS";
 const FAIL = "FAIL";
 const SKIP = "SKIP";
-const LAZY = "WILL-FETCH-ON-USE";
+const LAZY = "DEFERRED";
 
 function majorOf(version) {
   const m = version.match(/(\d+)/);
@@ -48,7 +45,7 @@ function probePrereqs(manifest, report) {
 
 // --- .env scaffolding ------------------------------------------------------
 const GATING = {
-  OPENAI_API_KEY: "book-ingest LLM follow-ons (classify/summarize/tag) and image generation",
+  OPENAI_API_KEY: "metered book and session processing and explicit Images API generation",
   TTRPG_WINDOWS_AGENT_DIR: "the ttrpg-wsl-sync conditional skill",
   FOUNDRY_MCP_PASSWORD: "the live Foundry VTT MCP integration",
 };
@@ -74,7 +71,7 @@ function scaffoldEnv(root, report, { apply }) {
   }
   if (!fs.existsSync(envPath)) {
     if (apply) {
-      fs.copyFileSync(examplePath, envPath);
+      fs.writeFileSync(envPath, fs.readFileSync(examplePath), { mode: 0o600, flag: "wx" });
       report.row(PASS, ".env", "created from .env.example — fill in the keys you need");
     } else {
       report.row(FAIL, ".env", "absent", "run `.agents/harness bootstrap --apply` to scaffold it");
@@ -108,11 +105,11 @@ function installHarnessDeps(root, report, { apply }) {
     return;
   }
   if (!apply) {
-    report.row(FAIL, "ttrpg-harness", "node_modules absent", "npm install --prefix .agents");
+    report.row(FAIL, "ttrpg-harness", "node_modules absent", "source .agents/env.sh && npm ci --prefix .agents");
     return;
   }
   // Under the contract, so npm's cache/logs stay project-local.
-  const res = run("npm", ["install", "--prefix", dir], { env: contractEnv(root) });
+  const res = run("npm", ["ci", "--prefix", dir], { env: contractEnv(root) });
   if (res.ok) report.row(PASS, "ttrpg-harness", "dependencies installed");
   else report.row(FAIL, "ttrpg-harness", `install failed: ${res.out.split("\n")[0]}`);
 }
@@ -135,10 +132,10 @@ function installTools(root, manifest, report, { apply }) {
     let cmd;
     if (tool.runtime === "python") {
       installed = fs.existsSync(path.join(dir, ".venv"));
-      cmd = ["uv", ["sync", "--project", dir]];
+      cmd = ["uv", ["sync", "--locked", "--project", dir]];
     } else if (tool.runtime === "node") {
       installed = fs.existsSync(path.join(dir, "node_modules"));
-      cmd = ["npm", ["install", "--prefix", dir]];
+      cmd = ["npm", ["ci", "--prefix", dir]];
     } else {
       report.row(FAIL, tool.name, `unknown runtime "${tool.runtime}" — add a dispatch arm`);
       continue;
@@ -192,18 +189,18 @@ function materializeEnv(root, report, { apply }) {
   report.row(PASS, "QMD_CONFIG_DIR", cfg);
   report.row(PASS, "XDG_CACHE_HOME", xdg);
   report.row(PASS, "TTRPG_5ETOOLS_DIR", fivet);
-  report.row(qmdBin ? PASS : FAIL, "qmd binary", qmdBin || "project runtime and PATH fallback absent",
+  report.row(qmdBin ? PASS : LAZY, "qmd binary", qmdBin || "project runtime and PATH fallback absent",
     qmdBin ? "" : ".agents/cli/qmd/install.sh");
 }
 
 // --- Tier L: report, never fetch -------------------------------------------
 function reportLazy(root, manifest, report) {
-  report.section("Tier L — fetched on first use (never pre-downloaded)");
+  report.section("Tier L — deferred runtimes, vendors and models");
   for (const l of manifest.lazy ?? []) {
     const abs = path.join(root, l.path);
     const present = fs.existsSync(abs) && fs.readdirSync(abs).length > 0;
     if (present) report.row(PASS, l.name, `present at ${l.path}`);
-    else report.row(LAZY, l.name, `absent — ${l.size} on ${l.trigger}`);
+    else report.row(LAZY, l.name, `absent — ${l.size}, ${l.trigger}`);
   }
 }
 

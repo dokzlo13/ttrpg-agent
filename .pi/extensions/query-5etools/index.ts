@@ -1,7 +1,7 @@
 // pi tool registration only. Description, prompt guidelines and the parameter
 // set all come from the canonical spec in .agents/cli/query-5etools/spec.mjs,
 // which also drives the CLI. Do not restate them here.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { paramsToTypebox, type ToolSpec } from "../_lib/spec-typebox.js";
 // @ts-expect-error — canonical spec is plain ESM JavaScript, resolved at runtime.
 import { spec as rawSpec } from "../../../.agents/cli/query-5etools/spec.mjs";

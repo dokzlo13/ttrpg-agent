@@ -64,7 +64,7 @@ let contractEnvCache = null;
  * The full environment the contract defines, as a plain object suitable for a
  * child process `env`.
  *
- * The harness spawns `uv sync` and `npm install`, and those honour UV_CACHE_DIR
+ * The harness spawns `uv sync` and `npm ci`, and those honour UV_CACHE_DIR
  * / npm_config_cache from their environment. The harness process itself is NOT
  * started under the contract, so without this every bootstrap would quietly
  * populate ~/.cache/uv and ~/.npm instead of the project — bootstrap being
@@ -80,10 +80,8 @@ export function contractEnv(root) {
   if (!res.ok) {
     // Falling back to the ambient environment here means bootstrap installs a
     // 5 GB torch tree into ~/.cache/uv — exactly the leak this exists to stop.
-    throw new Error(
-      `could not read the environment contract from ${root}/.agents/env.sh:\n` +
-        `${res.out.split("\n").slice(0, 3).join("\n")}`,
-    );
+    // The dump can contain credentials. Never include it in diagnostics.
+    throw new Error(`could not read the environment contract from ${root}/.agents/env.sh`);
   }
   for (const line of res.out.split("\n")) {
     const eq = line.indexOf("=");

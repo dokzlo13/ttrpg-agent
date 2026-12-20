@@ -1,94 +1,65 @@
 # vault-sync
 
-`vault-sync` is a deliberately dumb safety tool for promoting selected markdown notes from the
-read-only archive vault (`imports/source-vault/`) into the active notes tree (`vault/notes/`).
+Use `.agents/bin/vault-sync` to inspect a Markdown note in
+`imports/source-vault/` or copy it to a new file under `vault/notes/`.
+The agent chooses the destination and handles any editorial work.
 
-It does **not** classify notes, choose folders, normalize frontmatter, merge notes, or bulk-import a
-messy archive. Those are semantic decisions for the LLM using `ttrpg-vault-authoring` and the
-current campaign context.
+## Workflow
 
-Core rule:
-
-> LLM decides meaning and destination. `vault-sync` only reports facts and copies safely.
-
-## Intended workflow
-
-1. Search or browse `imports/source-vault/` for candidate old notes.
-2. Inspect a candidate for factual metadata, links, embeds, headings, and source path.
-3. The LLM reads the note and decides whether to copy, summarize, split, merge, ignore, or ask one focused placement question.
-4. If copying is useful, the LLM chooses an explicit semantic destination under `vault/notes/`.
-5. Run `vault-sync copy <source> <chosen-destination>`.
-6. The LLM opens the new note and performs semantic cleanup: frontmatter, wikilinks,
-   `## Connections`, stubs, or merge edits.
+1. Load `ttrpg-vault-navigation` and `ttrpg-import-archive-vault` when the
+   user asks for an archive promotion. Use `ttrpg-library-search` with
+   `-c archive` to locate material if needed.
+2. Inspect the candidate, then read the note. Decide whether to copy it,
+   extract a fact, merge it into existing prep, or leave it in the archive.
+3. For a copy, use `ttrpg-vault-authoring` to choose a destination. Reserve
+   `vault/notes/sessions/` for `ttrpg-session-chronicle`. Avoid writing to
+   the generated projections under `vault/notes/state/`.
+4. Review the dry-run plan, especially where attachments will land. After
+   copying, add appropriate frontmatter, body wikilinks and `## Connections`.
 
 ## Commands
 
-```bash
-# List archive markdown files: path, body lines, file size, title.
-uv run --project .agents/cli/vault-sync vault-sync list --filter "*.md"
+Run from the repository root. The following example previews a single
+promotion with attachments and then performs it. Omit `--copy-attachments`
+from both commands for a note-only copy.
 
-# Inspect one archive note. This makes no type or destination guesses.
-uv run --project .agents/cli/vault-sync vault-sync inspect \
+```bash
+.agents/bin/vault-sync list --filter "*.md"
+
+.agents/bin/vault-sync inspect \
   "imports/source-vault/messy/Lord Blackthorne.md"
 
-# Copy one archive note to an explicit LLM-chosen active-notes path.
-uv run --project .agents/cli/vault-sync vault-sync copy \
-  "imports/source-vault/messy/Lord Blackthorne.md" \
-  "vault/notes/npcs/lord-blackthorne.md"
-
-# Also copy resolvable local non-md embeds/images without rewriting the markdown.
-uv run --project .agents/cli/vault-sync vault-sync copy \
-  "imports/source-vault/messy/Lord Blackthorne.md" \
-  "vault/notes/npcs/lord-blackthorne.md" \
-  --copy-attachments
-
-# Validate a copy plan without writing anything.
-uv run --project .agents/cli/vault-sync vault-sync copy \
+.agents/bin/vault-sync copy \
   "imports/source-vault/messy/Lord Blackthorne.md" \
   "vault/notes/npcs/lord-blackthorne.md" \
   --copy-attachments --dry-run
+
+.agents/bin/vault-sync copy \
+  "imports/source-vault/messy/Lord Blackthorne.md" \
+  "vault/notes/npcs/lord-blackthorne.md" \
+  --copy-attachments
 ```
 
-## What the tool guarantees
+## What to expect
 
-- Source must be inside `imports/source-vault/`.
-- Destination must be an explicit `.md` file inside `vault/notes/`.
-- Destination must not already exist.
-- Source note is never modified.
-- Copied markdown is byte-for-byte text content as read/written UTF-8: no type detection, no
-  destination routing, no frontmatter rewriting, no wikilink rewriting.
-- `inspect` reports facts only:
-  - source path
-  - title from first H1 or filename
-  - file size and body line count
-  - frontmatter and frontmatter keys
-  - headings
-  - wikilinks
-  - embeds and whether they resolve to local files
-  - local markdown images
-- `--copy-attachments` copies resolvable local non-`.md` embeds/images beside the destination using
-  the same relative path. It does not rewrite note text.
-
-## What the LLM must do after copy
-
-The copied note is just raw archive material. Before treating it as a durable active note, the
-LLM should edit it according to `ttrpg-vault-authoring`:
-
-```yaml
----
-type: npc | location | faction | session | monster | item | spell | rules | readaloud | handout | meta | draft
-source: imports/source-vault/<path>
-created: YYYY-MM-DD
-tags: [campaign]
-status: draft
----
-```
-
-Then add useful body wikilinks and a `## Connections` section. If the old note is better merged into
-an existing active note, do that instead of copying it.
+- `list` reports path, body line count, file size and title. Its glob
+  matches the filename or repository-relative path.
+- `inspect` reports metadata, headings, wikilinks, embeds and local
+  Markdown images. The title comes from the first H1 or the filename.
+- `copy` requires a source under the archive root and a new `.md` destination
+  under the active notes root. It preserves the original and copies UTF-8
+  text without changing frontmatter or links. Line endings may be normalized.
+- `--copy-attachments` includes resolvable local non-Markdown files under
+  the source note's directory. It preserves their relative paths beside the
+  new note. Check references to files elsewhere separately.
+- Existing note or attachment destinations cause the copy to fail.
+  A dry run prints the plan without writing the note or attachments.
 
 ## Testing
 
+Use the project's isolated environment from the repository root. The
+tests use temporary archive and notes directories.
+
 ```bash
-uv run --project .agents/cli/vault-sync pytest .agents/cli/vault-sync/tests
+.agents/cli/vault-sync/.venv/bin/pytest .agents/cli/vault-sync/tests
 ```

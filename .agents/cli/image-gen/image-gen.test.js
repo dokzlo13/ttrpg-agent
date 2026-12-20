@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   buildAssetNote,
   ensureUnderImagesDir,
+  formatImageResult,
   generateImage,
   ImageGenError,
   makeRequestConfig,
@@ -175,4 +178,171 @@ test("generateImage rejects empty subject", async () => {
     else process.env.TTRPG_ROOT = prevRoot;
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+async function nativeFixture(t) {
+  const root = await makeProject();
+  const previous = process.env;
+  process.env = {
+    TTRPG_ROOT: root,
+    TTRPG_IMAGE_MODEL: "api-only",
+    TTRPG_IMAGE_QUALITY: "high",
+    TTRPG_IMAGE_SIZE: "1024x1024",
+    TTRPG_IMAGE_OUTPUT_FORMAT: "webp",
+  };
+  t.after(async () => {
+    process.env = previous;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const fetch = t.mock.method(globalThis, "fetch", () => assert.fail("unexpected network request"));
+  t.after(() => assert.equal(fetch.mock.callCount(), 0));
+  const nativeFile = path.join(root, "returned-image");
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  await fs.writeFile(nativeFile, png);
+  const params = {
+    nativeFile, nativeTool: "image_gen.imagegen",
+    subject: "Draw the bell.\n  Keep these details.", title: "The Drowned Bell",
+  };
+  return { root, params, png };
+}
+
+test("API plans default to Sunburst at max quality, with explicit controls taking priority", async t => {
+  await nativeFixture(t);
+  delete process.env.TTRPG_IMAGE_MODEL;
+  delete process.env.TTRPG_IMAGE_QUALITY;
+  const plan = { subject: "A brass handbell", dryRun: true };
+  const result = await generateImage(plan);
+  assert.equal(result.request.model, "gpt-image-2.6-sunburst");
+  assert.equal(result.request.quality, "max");
+  const custom = await generateImage({ ...plan, model: "test-model", quality: "low" });
+  assert.equal(custom.request.model, "test-model");
+  assert.equal(custom.request.quality, "low");
+});
+
+test("the image CLI rejects swallowed options and stray arguments before dispatch", async t => {
+  const { root } = await nativeFixture(t);
+  const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
+  // Keep the child in the fixture, with no inherited API key or project .env.
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], {
+    cwd: root, env: { TTRPG_ROOT: root }, encoding: "utf8", timeout: 5000,
+  });
+  for (const args of [
+    ["--subject", "--dry-run"],
+    ["--subject", "test", "--title", "--dry-run"],
+    ["--subject", "test", "--slug", "--native-file", "out.png", "--title", "--native-tool", "imagegen"],
+    ["--subject", "test", "--", "--dry-run"],
+  ]) {
+    const result = run(...args);
+    assert.ok(result.status > 0);
+    assert.match(result.stderr, /expects a value|Unexpected positional/);
+  }
+  const plan = run("--subject=--literal", "--dry-run");
+  assert.equal(plan.status, 0, plan.stderr);
+  assert.match(plan.stdout, /dry-run: route: metered OpenAI Images API.*model=gpt-image-2.6-sunburst.*quality=max/);
+});
+
+test("misspelled native or dry-run parameters cannot select the API", async t => {
+  await nativeFixture(t);
+  process.env.OPENAI_API_KEY = "test-key";
+  for (const input of [{ native_file: "a.png", native_tool: "imagegen" }, { dry_run: true }, { dryRun: "true" }]) {
+    await assert.rejects(generateImage({ subject: "bell", ...input }), /Unknown image argument|dryRun must be a boolean/);
+  }
+});
+
+test("legacy GPT Image 2 uses compatible quality and validates overrides before billing", async t => {
+  await nativeFixture(t);
+  delete process.env.TTRPG_IMAGE_QUALITY;
+  const plan = { subject: "bell", dryRun: true, model: "gpt-image-2" };
+  assert.equal((await generateImage(plan)).request.quality, "high");
+  process.env.TTRPG_IMAGE_QUALITY = "max";
+  process.env.OPENAI_API_KEY = "test-key";
+  await assert.rejects(generateImage({ ...plan, dryRun: false }), /requires quality/);
+  assert.equal((await generateImage({ ...plan, quality: "medium" })).request.quality, "medium");
+});
+
+test("a paid result survives note failure and the error identifies the saved file", async t => {
+  const root = await makeProject();
+  const previous = process.env;
+  process.env = { TTRPG_ROOT: root, OPENAI_API_KEY: "test-key" };
+  t.after(async () => {
+    process.env = previous;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => ({
+    ok: true, json: async () => ({ data: [{ b64_json: Buffer.from("paid fixture").toString("base64") }] }),
+  }));
+  const write = fs.writeFile;
+  t.mock.method(fs, "writeFile", async (file, ...args) => {
+    if (file.endsWith(".md")) throw new Error("mock note write failure");
+    return write(file, ...args);
+  });
+  const dir = path.join(root, "vault/notes/images");
+  await assert.rejects(generateImage({ subject: "bell" }), error => {
+    assert.match(error.message, /Paid image saved at .*\.png.*Do not regenerate/);
+    return true;
+  });
+  const [filename] = await fs.readdir(dir);
+  assert.equal(await fs.readFile(path.join(dir, filename), "utf8"), "paid fixture");
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test("native placement preserves bytes and prompt, omits private paths and API defaults", async t => {
+  const { root, params, png } = await nativeFixture(t);
+  const dry = await generateImage({ ...params, dryRun: true });
+  assert.equal(dry.dryRun, true);
+  assert.match(formatImageResult(dry), /offline placement via image_gen.imagegen.*size=1x1.*quality=unknown/);
+  assert.deepEqual(await fs.readdir(path.dirname(dry.notePath)), []);
+  const result = await generateImage(params);
+  assert.match(result.imagePath, /the-drowned-bell-[0-9a-f]{8}\.png$/);
+  assert.equal(result.notePath, result.imagePath.replace(/\.png$/, ".md"));
+  assert.deepEqual(await fs.readFile(params.nativeFile), png);
+  assert.deepEqual(await fs.readFile(result.imagePath), png);
+  const note = await fs.readFile(result.notePath, "utf8");
+  for (const field of ["provider: native", "native_tool: image_gen.imagegen", "model: unknown",
+    "size: 1x1", "quality: unknown", "output_format: png", result.markdownEmbed, params.subject,
+    '"native_generation"', "## Adoption Notes", "## Connections", "## Sources"]) {
+    assert.ok(note.includes(field), field);
+  }
+  assert.ok(!note.includes(root));
+  assert.doesNotMatch(note, /api_request|OpenAI Images API|api-only|base64/);
+});
+
+test("invalid native placement cannot fall back to paid generation even with an API key", async t => {
+  const { root, params, png } = await nativeFixture(t);
+  process.env.OPENAI_API_KEY = "test-key";
+  await assert.rejects(generateImage({ subject: "bell", nativeFile: params.nativeFile }), /requires/);
+  await assert.rejects(generateImage({ subject: "bell", nativeTool: params.nativeTool }), /requires/);
+  await assert.rejects(generateImage({ ...params, nativeFile: "" }), /requires/);
+  await assert.rejects(generateImage({ ...params, outputFormat: "jpeg" }), /differs/);
+  await assert.rejects(generateImage({ ...params, dest: "vault/notes/people" }), /destination/);
+  for (const badFile of ["this is not an image", png.subarray(0, 24),
+    Buffer.from("ffd8ff", "hex"), Buffer.from("RIFF0000WEBP")]) {
+    await fs.writeFile(params.nativeFile, badFile);
+    await assert.rejects(generateImage(params), /PNG, JPEG or WebP/);
+  }
+  assert.deepEqual(await fs.readdir(path.join(root, "vault/notes/images")), []);
+});
+
+test("the documented symlinked vault root supports offline native assets", async t => {
+  const { root, params, png } = await nativeFixture(t);
+  const vault = path.join(root, "vault");
+  const target = path.join(root, "windows-vault");
+  await fs.rename(vault, target);
+  await fs.symlink(target, vault, "dir");
+  const result = await generateImage(params);
+  assert.deepEqual(await fs.readFile(result.imagePath), png);
+  assert.equal(await fs.realpath(result.notePath), path.join(target, "notes/images", path.basename(result.notePath)));
+});
+
+test("native placement rejects a destination that escapes through a symlink", async t => {
+  const { root, params } = await nativeFixture(t);
+  const images = path.join(root, "vault/notes/images");
+  await fs.symlink(root, path.join(images, "elsewhere"), "dir");
+  await assert.rejects(generateImage({
+    ...params, dest: "vault/notes/images/elsewhere/new-output"
+  }), /symlinks/);
+  await assert.rejects(fs.stat(path.join(root, "new-output")), { code: "ENOENT" });
 });

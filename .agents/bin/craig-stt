@@ -43,8 +43,8 @@ source "$TTRPG_ROOT/.agents/env.sh"
 # `--config` is a GLOBAL option: it must precede the subcommand, not follow it.
 # That is why it is spliced in here rather than appended to "$@".
 if [ -f "$TTRPG_STATE_DIR/craig-stt.toml" ]; then
-  exec uv run --project "$TTRPG_CLI_DIR/craig-stt" craig-stt \
+  exec uv run --locked --project "$TTRPG_CLI_DIR/craig-stt" craig-stt \
     --config "$TTRPG_STATE_DIR/craig-stt.toml" "$@"
 fi
 
-exec uv run --project "$TTRPG_CLI_DIR/craig-stt" craig-stt "$@"
+exec uv run --locked --project "$TTRPG_CLI_DIR/craig-stt" craig-stt "$@"

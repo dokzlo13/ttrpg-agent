@@ -110,7 +110,11 @@ export function parseArgv(spec, argv) {
     }
 
     const raw = inlineValue !== undefined ? inlineValue : argv[++i];
-    if (raw === undefined) fail(`${token} expects a value`);
+    // A missing value must never swallow the next option, especially --dry-run.
+    // Use --flag=--literal for a value that itself starts with two dashes.
+    if (inlineValue === undefined && (raw === undefined || raw.startsWith("--") || raw === "-h")) {
+      fail(`${token} expects a value`);
+    }
 
     if (hit.json) {
       let parsed;

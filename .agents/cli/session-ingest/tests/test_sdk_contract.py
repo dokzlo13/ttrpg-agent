@@ -12,7 +12,9 @@ format unchangeable, which is exactly what CONTRACT.md exists to prevent.
 
 from __future__ import annotations
 
+import tomllib
 from datetime import datetime
+from pathlib import Path
 from typing import get_args
 
 from craig_stt_dataset import (
@@ -66,6 +68,27 @@ TRACK_FIELDS = (
 )
 RECORDING_FIELDS = ("id", "start_time", "duration_s")
 PROVENANCE_FIELDS = ("craig_stt_version", "model", "language", "ignored_tracks")
+
+
+def test_producer_and_reader_pin_the_same_sdk_revision() -> None:
+    """An isolated consumer install cannot detect a stale producer lock by itself."""
+    cli = Path(__file__).resolve().parents[2]
+    consumer = cli / "session-ingest"
+    producer = cli / "craig-stt"
+    declared = tomllib.loads((producer / "pyproject.toml").read_text(encoding="utf-8"))
+    source = declared["tool"]["uv"]["sources"]["craig-stt"]
+    reader = tomllib.loads((consumer / "pyproject.toml").read_text(encoding="utf-8"))
+    sdk = reader["tool"]["uv"]["sources"]["craig-stt-dataset"]
+    assert (sdk["git"], sdk["rev"]) == (source["git"], source["rev"])
+
+    for project, package in (
+        (producer, "craig-stt"),
+        (producer, "craig-stt-dataset"),
+        (consumer, "craig-stt-dataset"),
+    ):
+        lock = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8"))
+        (entry,) = (p for p in lock["package"] if p["name"] == package)
+        assert entry["source"]["git"].endswith("#" + source["rev"]), (project.name, package)
 
 
 def test_dataset_identity_surface(workspace: Workspace) -> None:

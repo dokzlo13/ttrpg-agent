@@ -25,9 +25,8 @@ LAYER 2 — the campaign tracker (ttrpg-session-chronicle)
   record.json + recap.draft.md ─► AGENT ─► chronicle + in-chat owner review + state/ projections
 ```
 
-`record.json` is the **only** thing layer 2 reads from layer 1. The verbatim
-transcript stays available for quoting, but the session note is built from the
-distilled record, never from bulk transcript.
+Layer 2 reads the record through `view` and uses `recap.draft.md` when
+available. Use `grep` or qmd for individual transcript quotes.
 
 **Read it through `view`, not directly.** `record.json` is ~280 KB for a 3-hour
 session and roughly 60 % of that is the same evidence block repeated under every
@@ -60,7 +59,7 @@ plan → craig-stt transcribe --json (GPU ~10 min) → adopt → qa
   └─ thresholds crossed → glossary → plan --run 2 → craig-stt (scratch dir, LOCAL zip,
        no re-download) → adopt --run 2 → qa --run 2 --compare 1 → adopt --promote → render …
 then: view → the AGENT authors the chronicle + runs the in-chat owner review
-  (ttrpg-session-chronicle) → chronicle --check → chronicle --freeze → prune
+  (ttrpg-session-chronicle) → chronicle --check → chronicle --freeze → qmd update → offer prune --dry-run
 ```
 
 **`--json` `next_steps` is the ordering authority**, exactly as with
@@ -98,13 +97,15 @@ failure is `{"error": {"type", "message"}}` with exit 1. Parse that object rathe
 than the terminal output: `recording_id` is what the next `adopt` takes, and
 `tracks[].skip_category` tells you in advance whether `adopt` will need a flag —
 or will refuse, when a skipped track carries no category at all.
-`craig-stt info --json` describes a recording the same way, before any cook.
+`.agents/bin/craig-stt info <source> --json` reports the roster and planned
+exclusions before the export. Only a completed transcription can report
+the dataset digest and actual skip categories.
 
 | Verb | Kind | Purpose |
 |---|---|---|
 | `view` | det. | **The read path into `record.json`.** Compact Markdown, one line per element, one evidence link each; `--needs-owner --scene --kind --section --links` |
 | `chronicle` | det. | `--check`: every citation resolves through `anchors.json`, frontmatter complete, freeze intact. `--freeze`: record the canon note's digest in the session tree (never writes `vault/notes/`). `--status`: sweep the whole ledger — the mechanical "am I caught up?" |
-| `doctor` | det. | Roots, disk by class, SDK vs dataset versions, craig-stt presence, key presence, qmd collection state |
+| `doctor` | det. | Roots, disk by class, installed SDK and recorded producer versions, craig-stt presence, key presence, qmd collection state |
 | `lexicon` | det. | List the loaded lexicon terms; `--expand` also prints every generated case form and skip reason. Read-only |
 | `plan` | det. (`--rank` metered) | Build the biasing files from `_lexicon.yaml`; emit the exact `craig-stt transcribe … --json` command. The biasing flags reach that command only under `--with-biasing` |
 | `adopt <dataset\|id>` | det. | Bind a finished dataset to a date-based session id; verify date, completeness, that no track was lost |
@@ -201,11 +202,12 @@ is crossed, `next_steps` switches to the re-run chain:
    approved in the vault. `--force-relink` overrides; only use it when the user
    accepts re-checking those links.
 
-**Retry economics: say them out loud when recommending one.** A ~3 h session
-costs roughly ten GPU minutes and zero API spend to re-transcribe. So when a
-threshold is crossed **and** the lexicon grew since that run, one retry is
-essentially always worth it. Conversely, a retry with an unchanged lexicon
-changes almost nothing — don't burn the GPU on it.
+**Explain what a retry can change.** Re-transcribing a three-hour session
+took roughly ten GPU minutes here. The transcription itself uses no API
+credits. A lexicon edit changes `qa` and `render` directly. By default the
+transcriber never receives the edited terms. If the owner only wants a
+spelling correction, use `render` on the existing run. For a QA retry, follow
+the emitted `next_steps` and check what changed before promoting it.
 
 ## Hard rules
 
@@ -218,10 +220,9 @@ These are the ways this pipeline gets damaged. None is stylistic.
 - **Never `cat` or Read a rendered transcript chunk.** They are tens of
   thousands of words of table speech. Use `.agents/bin/session-ingest grep` for
   a known time window or speaker, or `.agents/bin/qmd get` for a search hit.
-- **Never hand-edit `vault/transcripts/`.** Rendered chunks are machine-owned
-  and regenerable — fix the lexicon and re-`render` instead. The two exceptions
-  are `_speakers.yaml` and `_lexicon.yaml`, which are hand-maintained user data
-  and the only non-regenerable files in the whole system.
+- **Never hand-edit rendered transcript chunks.** Edit the hand-maintained
+  `_speakers.yaml` and `_lexicon.yaml` as appropriate and re-run `render`.
+  Protect both files and the original Craig archive.
 - **The CLI never writes `vault/notes/`.** The agent is the only writer of
   campaign notes, via `ttrpg-session-chronicle`, from `record.json` (read through
   `view`) + `recap.draft.md`. `chronicle --check` verifies what the agent wrote;
@@ -247,7 +248,8 @@ The `transcripts` collection is **excluded from default search** — prep and lo
 retrieval must never surface table speech. Ask for it explicitly with `-c
 transcripts`.
 
-Always `qmd get` before quoting, and quote with `hh:mm:ss` and the speaker:
+Retrieve search hits with `.agents/bin/qmd get <doc-id>` before quoting.
+Include the speaker and `hh:mm:ss` timestamp.
 
 > [01:14:32] **Морвика**: «…»
 
@@ -284,9 +286,9 @@ key fails loudly instead of silently un-biasing a ten-minute GPU run. Don't
 .cache/sessions/
 ├── datasets/<recording_id>/   craig-stt's work dir — SDK-only access
 │   ├── source/                the Craig archive — IRREPLACEABLE (Craig expires recordings)
-│   ├── pcm/  stt/             ~2 GB, regenerable at GPU cost, prunable via the SDK
+│   ├── pcm/  stt/             decoded audio and per-track cache
 │   └── dataset.json · segments.jsonl · meta.json
-├── scratch/                   A/B re-transcription work dirs (disposable)
+├── scratch/                   A/B work dirs, including any active promoted run
 └── <session-id>/              session-ingest's derived artifacts:
                                session.json · provenance.json · inputs/ · runs/<N>/qa.json ·
                                anchors.json · extraction.json · record.json · recap.draft.md ·
@@ -300,20 +302,21 @@ vault/transcripts/
     └── NN-mmm-mmm.md          chunks: [hh:mm:ss] **Speaker**: text ^t<turn-id>
 ```
 
-`anchors.json` is the ID bridge that turns `record.json` evidence into clickable
-`[[transcripts/<id>/NN-…#^t…]]` wikilinks. Deleting it breaks every evidence
-link already cited in the vault until `render` runs again.
+`anchors.json` maps evidence to `[[transcripts/<id>/NN-…#^t…]]` wikilinks.
+The chronicle checker needs this map to validate the links. Obsidian follows
+the block IDs in the rendered Markdown.
 
-About ~3.1 GB per unpruned session, ~0.5 GB pruned. **Offer `prune` only after
-the session note is written and approved** — `.agents/bin/session-ingest prune
---dry-run` first, and it refuses while the note is missing. It drives the SDK's
-`prune()`; never reclaim that space with `rm`, which is one glob away from the
-irreplaceable `source/`.
+About 3.1 GB per unpruned session, 0.5 GB pruned. **Offer deletion only after
+the session note is approved and frozen.** The inventory command
+`.agents/bin/session-ingest prune --session <id> --dry-run` also works before
+the note exists. The deletion gate checks for a matching note by default.
+Confirm the exact inventory with the owner before running the SDK-backed
+prune. It preserves the archive and per-track STT cache. Never delete files
+directly. If you see `scratch_dataset`, preserve the linked directory.
+Promotion updates the active reference and leaves the files in place.
 
-> **Deleting inside WSL does not give the disk back.** The ext4 VHDX grows and
-> never shrinks on its own, so `du` drops by 2 GB and Windows reports no change.
-> Say this when reporting a large cleanup, so nobody deletes more looking for
-> the space.
+> WSL can free Linux filesystem space while the Windows VHDX stays large.
+> Report the measured values separately. Leave shutdown and compaction to the owner.
 
 Destructive removal of any of this is `ttrpg-system-data-cleanup` — scopes
 `transcripts-rendered`, `session-derived`, `session-audio-prune`, and the
@@ -328,9 +331,9 @@ nuclear `session-corpus:<id>`.
   without re-transcribing.
 - **Date mismatch** — `adopt` reports both values and refuses to choose. Ask the
   user which session id is right.
-- **Skipped tracks** — read `skip_category`; there are three cases. `ignored` is
-  a deliberate producer-side skip of a track craig-stt *did* look at — in
-  practice one below the VAD speech floor — and is adopted with no flag at all.
+- **Skipped tracks** — read `skip_category`. The current producer records
+  configured bot, user and track exclusions as `ignored`. It also uses
+  `ignored` for tracks below the VAD speech floor. Both adopt without a flag.
   `failed` lost a speaker and refuses until `adopt --allow-skipped-tracks` — an
   operator decision, so ask before passing it; the flag hides nothing, since
   every skip lands in `session.json` and the envelope with its category and
@@ -340,12 +343,11 @@ nuclear `session-corpus:<id>`.
   the `craig-stt transcribe` step `next_steps` emits — it reads the local archive,
   never re-downloads — and adopt the new dataset. Say which kind you accepted
   when reporting.
-- **Config-excluded bots and users never show up here.** The current craig-stt
-  drops them before counting: no row in `meta.tracks`, not in `counts.tracks`,
-  and `skipped_tracks` comes back empty. An empty skipped list therefore does not
-  mean nothing was left out — check the run's `IGNORE_BOTS`/`IGNORE_USERS`
-  configuration and `provenance.ignored_tracks` instead, and never tell the user
-  a bot "was skipped as ignored" on the strength of the dataset alone.
+- **Check the reason for an exclusion.** The producer includes known excluded
+  tracks in `counts.tracks` and the skipped list. In `adopt --json`,
+  `skipped_tracks[].deliberately_ignored` marks the tracks listed in
+  `provenance.ignored_tracks`. Check `skip_reason` before naming an excluded
+  bot or user. Older datasets may lack this detail.
 - **Unmapped speakers** — `qa` lists the `user_id`s. Fill them into
   `_speakers.yaml`; `render` marks unmapped speakers rather than guessing.
 - **403 from Craig** — the share URL's `?key=` is missing or expired. Ask for a

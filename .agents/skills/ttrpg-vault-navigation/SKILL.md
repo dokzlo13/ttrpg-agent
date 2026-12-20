@@ -25,7 +25,7 @@ replace `ttrpg-vault-authoring` for deciding where new durable notes belong.
 | `vault/notes/npcs\|locations\|factions/` | yes | yes | Entities promoted out of the roster; every fact bullet cites a session block. |
 | `vault/library/books/` | yes | only via `book-ingest` | Ingested book/reference artifacts. Don't hand-edit chapters. |
 | `vault/transcripts/` | via qmd/grep | only via `session-ingest render` | Rendered session transcripts. Machine-generated and regenerable; never `cat`/Read a chunk. The two `_*.yaml` files are the hand-maintained exception. |
-| `.cache/sessions/` | no | tooling only | Transcription corpus: `datasets/` is craig-stt's (SDK-only, holds the irreplaceable source recording), `<session-id>/` holds session-ingest's derived artifacts. Never open these files directly. |
+| `.cache/sessions/` | no | tooling only | Transcription corpus: `datasets/` and any adopted `scratch/` runs are SDK-only and hold irreplaceable recordings, `<session-id>/` holds session-ingest's derived artifacts. Never open these files directly. |
 | `imports/books/` | list/read input paths | no | Raw user PDFs/EPUBs. Ingest via `ttrpg-import-book-pdf`. |
 | `imports/source-vault/` | yes | **no** | Legacy archive; promote via `ttrpg-import-archive-vault`. |
 | `imports/fvtt-data/` | yes | yes | Local staging for targeted Foundry VTT exports; preserve raw JSON/TXT/ZIP unless the user asks to clean it. |
@@ -95,7 +95,7 @@ vault/transcripts/                # small, Obsidian-visible, qmd-indexed
 
 .cache/sessions/                  # gigabytes; never opened directly
 ├── datasets/<recording_id>/      # craig-stt's; source/ is IRREPLACEABLE, SDK-only access
-├── scratch/                      # A/B re-transcription work dirs (disposable)
+├── scratch/                      # A/B re-transcription runs, including promoted datasets. Check bindings before cleanup.
 └── <session-id>/                 # derived: anchors.json, extraction.json, record.json, recap.draft.md
 
 vault/notes/                      # layer 2 — the campaign tracker (ttrpg-session-chronicle)

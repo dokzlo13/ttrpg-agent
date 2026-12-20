@@ -1,28 +1,29 @@
 {
-  "_comment": "Project-local pi settings. Canonical project resources live in .agents/ (skills, prompts, chains); pi discovers .agents/skills natively and reads the GENERATED .pi/prompts, .pi/agents and .pi/chains. Only .pi/extensions and this file are hand-authored. Run `.agents/harness sync` after editing anything under .agents/; don't enumerate resources here.",
+  "_comment": "Project pi settings. Pi discovers .agents/skills natively. Run .agents/harness sync to generate .pi/prompts, .pi/agents and .pi/workflows. Keep the lazy pi-mcp-adapter as the sole MCP provider in this project.",
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-5.6-sol",
   "defaultThinkingLevel": "high",
+  "extensions": ["-builtin:mcp"],
   "packages": [
     {
-      "source": "npm:pi-web-access",
+      "source": "npm:pi-web-access@0.49.0",
       "skills": [],
       "prompts": []
     },
     {
-      "source": "npm:pi-subagents",
+      "source": "npm:pi-subagents@0.90.0",
       "skills": [
-        "+skills/pi-subagents/SKILL.md"
+        "skills/pi-subagents/SKILL.md"
       ],
       "prompts": []
     },
     {
-      "source": "npm:pi-prompt-template-model",
+      "source": "npm:pi-prompt-template-model@0.12.3",
       "skills": [],
       "prompts": []
     },
     {
-      "source": "npm:pi-mcp-adapter",
+      "source": "npm:pi-mcp-adapter@7.0.1",
       "skills": [],
       "prompts": []
     }
@@ -37,6 +38,7 @@
     "maxRetries": 3
   },
   "subagents": {
+    "agentExcludeDirs": ["../.agents"],
     "disableBuiltins": true,
     "agentOverrides": {
       "delegate": {

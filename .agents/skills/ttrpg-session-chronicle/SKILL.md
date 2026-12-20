@@ -52,8 +52,10 @@ stays in the draft note's «Вопросы владельцу» section, and the
    .agents/bin/session-ingest view --session <id> --scene s12      # one scene and its events
    ```
 
-2. **Read `recap.draft.md`** — it is already prose, already link-terminated, and
-   it is a *draft for you*, not a note. Do not copy it into the vault verbatim.
+2. **Read `recap.draft.md` when available.** The recap stage is metered and is
+   omitted without an API key. Never copy a draft verbatim into the vault.
+   When `view` lacks the necessary events, identify the missing evidence
+   before writing. Do not invent a recap or silently replace a skipped stage.
 
 3. **Read the current state** before deciding anything is new:
    `state/story-state.md`, `state/current-state.md`, `state/clocks.md`,
@@ -159,12 +161,10 @@ Check every fact-ledger claim against existing canon, in **canon priority order*
 - anything retcon-shaped (it rewrites an already-established fact);
 - anything the record flagged `needs_owner` or `world_impact != none`.
 
-> [!warning] `world_impact` is over-assigned
-> The extract prompt marks ~60 % of events `local`. Treat `world_impact` as a
-> *sorting hint*, not a queue: read the event and decide whether it actually
-> changes something outside the scene. Conversely `needs_owner` has been seen
-> firing on rules adjudications («нежить появляется вне хода») rather than canon
-> risks — those belong in the chronicle as table rulings, not in the questions.
+> [!warning] Review every flagged event
+> The extractor may flag routine rulings and local consequences. Group related
+> events into a single concise question when useful. Preserve their evidence
+> and obtain the owner's decision before making any flagged claim canon.
 
 ## 3. The review — ask in chat, same conversation
 
@@ -266,8 +266,9 @@ The mechanical "am I caught up?" is one command, no session id needed:
 .agents/bin/session-ingest chronicle --status
 ```
 
-Caught up means: every `type: session` note is canon, no open questions, no
-freeze drift.
+The sweep reports caught up when every `type: session` note is canon and
+there are no open questions or detected freeze drifts. A missing freeze record
+does not block this result. Verify the per-session freeze after approval.
 
 ## Entity promotion
 

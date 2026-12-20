@@ -16,21 +16,26 @@ Optional focus from the user: `$ARGUMENTS`
 
 Hard rules:
 
-- Never print secrets. Do not paste `.env` contents back to the user.
+- Never ask for secrets in chat or print `.env` contents. Have the user enter
+  credentials locally and check only whether each setting is present.
 - `.env` may be created and edited. `imports/`, `vault/` and `.cache/` are
   gitignored local data areas.
 - Never pre-fetch Tier L artifacts to "be helpful" — a fresh clone must be
   usable without a multi-gigabyte download.
-- Do not make paid, metered, destructive, or network choices without explicit
-  consent.
+- Use the user's existing authorization. Obtain consent for any additional
+  paid, destructive, or network operations before proceeding with them.
 
 ## 1. Check
+
+Run from the repository root with Node.js 24+ and npm. On a fresh clone even
+the first check may install the harness's own `smol-toml` dependency locally.
+Loading the environment contract also creates the directory skeleton.
 
 ```bash
 .agents/harness bootstrap --check
 ```
 
-Every row is `PASS` / `FAIL` / `SKIP` / `WILL-FETCH-ON-USE`, grouped by tier,
+Every row is `PASS` / `FAIL` / `SKIP` / `DEFERRED`, grouped by tier,
 with the exact remediation command where one exists.
 
 ## 2. Explain, in plain language
@@ -41,8 +46,10 @@ Do not read the table aloud. Say what is wrong, what it costs, and what to do:
   themselves; the script deliberately never installs system packages. Give them
   the exact command from the report.
 - **Tier T — the project's own environments.** Fixable by this bootstrap.
-- **Tier L — downloads on first use.** Say the sizes out loud (~2.2 GB qmd
-  models, ~3.3 GB surya models, ~190 MB 5etools). These are **not** errors.
+- **Tier L — optional or deferred downloads.** Explain the sizes and triggers
+  in the report. The locked qmd runtime needs `.agents/cli/qmd/install.sh` and
+  the 5etools mirror needs an explicit vendor sync. Model downloads and the
+  Craig transcription environment can wait until the corresponding tools run.
 - **`.env` gaps.** Which keys are unset and exactly what each one gates.
 
 ## 3. Offer to apply
@@ -53,39 +60,28 @@ If anything in Tier T or `.env` is fixable:
 .agents/harness bootstrap --apply
 ```
 
-That installs the harness's own dependencies and each tool's isolated
-environment, scaffolds `.env` from `.env.example`, materializes the cache
-layout, and syncs adapters for whichever harnesses are on `PATH`. It still never
-touches Tier G and never pre-fetches Tier L. Re-run `--check` afterwards and
-confirm what changed.
+This installs the harness dependencies and the enabled Tier T environments.
+It creates a missing `.env` from `.env.example` and syncs all adapters if it
+detects a harness on `PATH`. Existing `.env` files keep their current values.
+Re-run `--check` afterwards and confirm what changed.
 
 ## 4. Configure `.env` conversationally
 
-Read `_partials/bootstrap-context.md` and walk its subsections **one at a
-time** — ask, wait, write, summarize, then move to the next. Never dump every
-question at once. That partial also covers the optional data sources and the
-copyright/5etools posture.
+Read `.agents/prompts/_partials/bootstrap-context.md` from the repository
+root. Follow its configuration guidance for the features the user wants.
+Skip questions already answered and keep optional credentials local.
 
 ## 5. Optional data sources
 
-All optional; empty folders are fine. The 5etools mirror is a pinned vendor
-checkout rather than user content:
-
-```bash
-.agents/harness vendor status
-.agents/harness vendor sync 5etools     # ~190 MB, only if they want it
-```
+Empty folders are fine. Follow the same partial for the requested sources.
+Load `ttrpg-vault-navigation` before using imports, the vault or qmd.
 
 ## 6. Verify
 
-```bash
-.agents/harness verify
-.agents/bin/qmd status
-.agents/bin/query-5etools --entity-type creature --name goblin --output summary
-```
-
-If the user added books, point them at `ttrpg-import-book-pdf` rather than
-running an ingest here — ingests are long and metered.
+Run `.agents/harness verify`. Check `.agents/bin/qmd status` and
+`.agents/bin/qmd collection list` when qmd is installed. If the mirror is
+available, run `.agents/bin/query-5etools --entity-type creature --name goblin
+--output summary`. Distinguish skipped tests from failures and passes.
 
 ## 7. Finish
 

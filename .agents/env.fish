@@ -2,7 +2,7 @@
 #
 # fish is not POSIX, so it cannot source .agents/env.sh. This file deliberately
 # contains NO logic of its own: it asks the real contract to print the
-# environment it manages (`bash .agents/env.sh --dump`) and adopts it, then
+# environment it manages (`TTRPG_ENV_DUMP=1 bash .agents/env.sh`) and adopts it, then
 # defines the `qmd` / `qmd-cpu` wrappers by delegating to the Tier 1 hermetic
 # entrypoints. There is nothing here to keep in sync.
 #
@@ -21,11 +21,11 @@ else
     # One bash subprocess computes everything; we only transcribe the result.
     # Failing silently here would leave the session pointed at ~/.cache with no
     # warning, so check before consuming.
-    set -l _ttrpg_dump (env TTRPG_ROOT=$_ttrpg_root TTRPG_ENV_DUMP=1 bash $_ttrpg_root/.agents/env.sh 2>&1)
+    set -l _ttrpg_dump (env TTRPG_ROOT=$_ttrpg_root TTRPG_ENV_DUMP=1 bash $_ttrpg_root/.agents/env.sh)
     if test $status -ne 0 -o (count $_ttrpg_dump) -lt 2
         echo "ttrpg env.fish: could not read the environment contract from bash." >&2
-        printf '%s\n' $_ttrpg_dump >&2
-        echo "Tools still work via $_ttrpg_root/.agents/bin/*; a bare `qmd` will not be project-local." >&2
+        echo "Use the entrypoints under $_ttrpg_root/.agents/bin/." >&2
+        return 1
     end
     for _ttrpg_line in $_ttrpg_dump
         set -l _ttrpg_kv (string split -m 1 '=' -- $_ttrpg_line)

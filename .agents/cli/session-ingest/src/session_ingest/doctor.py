@@ -30,7 +30,7 @@ from typing import Any
 from craig_stt_dataset import DatasetError, known_datasets, open_dataset
 
 from .config import SessionConfig
-from .paths import Roots
+from .paths import WSL_NOTE, Roots
 from .vaultfiles import load_lexicon, load_speakers
 
 SDK_PACKAGE = "craig-stt-dataset"
@@ -304,10 +304,7 @@ def run_doctor(
         "scratch_bytes": scratch_bytes,
         "transcripts_bytes": _dir_bytes(roots.transcripts),
         "free_bytes": free_bytes,
-        "note": (
-            "WSL VHDX does not shrink when files are deleted; reclaiming disk inside WSL "
-            "does not return it to Windows without a manual compaction."
-        ),
+        "note": WSL_NOTE,
     }
 
     craig_launcher = project_root / ".agents" / "bin" / "craig-stt"

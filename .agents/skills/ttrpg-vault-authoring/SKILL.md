@@ -203,7 +203,7 @@ These are hints, not laws. Prefer an existing better local folder when one exist
 | monster/item/spell/rule | `vault/notes/mechanics/<kind>/<slug>.md` |
 | read-aloud | `vault/notes/readalouds/<slug>.md` |
 | handout | `vault/notes/handouts/<slug>.md` |
-| generated image | `vault/notes/images/<slug>.<ext>` plus optional adjacent asset note |
+| generated image | `vault/notes/images/<slug>-<8-hex>.<ext>` plus the required adjacent `.md` asset note via `ttrpg-create-image-gen` |
 | Obsidian canvas | `vault/notes/canvases/<slug>.canvas` plus optional companion `.md` |
 | ingested book | `vault/library/books/<book-slug>/` via `ttrpg-import-book-pdf` / `book-ingest` only |
 

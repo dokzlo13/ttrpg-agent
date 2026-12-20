@@ -22,8 +22,10 @@ The user wants a quick NPC. This is a fast, lightweight prompt — don't overthi
    Keep it under 150 words total. The user wants something usable, not an
    entire backstory.
 
-3. **Check for collisions.** Quick `.agents/bin/qmd search` on the proposed name in `notes`
-   to make sure it's not already used. If it is, change the name.
+3. **Check for collisions.** Load `ttrpg-vault-navigation` and
+   `ttrpg-library-search`. Run `.agents/bin/qmd search "<proposed name>" -c notes`
+   and confirm possible matches with `.agents/bin/qmd get <doc-id>`. Choose
+   another generated name if it is already in use.
 
 4. **Offer to save.** If the user wants to keep them, use `ttrpg-vault-authoring`:
    usually `vault/notes/npcs/<slug>.md`, but prefer an existing better local folder.

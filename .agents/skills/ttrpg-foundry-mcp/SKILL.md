@@ -22,7 +22,7 @@ server the right vendor and credential paths.
 
 | Harness | MCP config | Notes |
 |---|---|---|
-| pi | root `.mcp.json`, plus `.pi/mcp.json` for lifecycle overrides | supports lazy start and idle timeout |
+| pi | `.pi/mcp.json` with pi-mcp-adapter | lazy connection, per-server trust, timeout in seconds |
 | Claude Code | root `.mcp.json` + `enabledMcpjsonServers` in `.claude/settings.json` | entries **must** carry `"type": "stdio"` or Claude silently drops them |
 | Codex | generated `.codex/config.toml` | available only when Codex runs in this trusted project |
 
@@ -31,7 +31,7 @@ first:**
 
 ```bash
 cd /path/to/ttrpg-agent
-codex mcp get foundry-vtt                        # reads .codex/config.toml
+.agents/bin/codex mcp get foundry-vtt                        # reads .codex/config.toml
 .agents/harness doctor                           # checks project discovery and global isolation
 ```
 
@@ -50,7 +50,7 @@ use the instance reconnect procedure below first.
   under `.agents/state/` (gitignored, and never a cleanup target) precisely so
   no cache-purge scope can destroy it.
 - Keep upstream source unmodified. Put compatibility behavior in this project's
-  launcher/preload. The upstream pin lives in `.agents/manifest.toml` (`[[vendor]]` foundry-vtt-mcp); `install.sh` carries a matching fallback for direct invocation.
+  launcher/preload. The sole upstream pin is the `foundry-vtt-mcp` vendor in `.agents/manifest.toml`. Use the upstream login and identity resolution. Remove compatibility logic once upstream handles the remaining port and session-cookie cases.
 - Prefer read-only MCP calls for smoke tests. Ask before destructive or broad
   write operations in the live world.
 - **Never leave an MCP session connected to a world that is being played.** It
@@ -86,15 +86,24 @@ Two mitigations, both required:
 1. **Assistant (role 3), not Gamemaster (role 4).** `activeGM` returns the
    highest role, so a real role-4 Gamemaster always outranks MCP. At role 4 the
    two tie and the winner is order-dependent.
-2. **Do not leave the session running.** `smoke-test.mjs` reaps its own server
-   explicitly (SDK 1.x `StdioClientTransport.close()` now terminates the child,
-   but SDK 0.6 silently left it running, so the reap stays as a guard). After
-   any manual/ad-hoc run, confirm with:
+2. **End the maintenance session before play.** The smoke test closes its
+   transport and checks the child exited. Disconnect manual sessions through
+   the harness. If needed, use `pgrep -af '[f]oundry-vtt-mcp/build/server[.]js'`
+   to inspect remaining processes. Only stop a process you can identify
+   as your own maintenance client. Preserve other sessions.
 
-   ```bash
-   ps aux | grep "[f]oundry-vtt-mcp"      # expect no output
-   pkill -f "foundry-vtt-mcp/build/server.js"
-   ```
+## Live reads
+
+Check the running server's tool list. The pinned server exposes
+`get_documents` for paginated summaries and `get_document` for one record.
+Supply `collection` (for example `actors` or `journal`), use
+`requested_fields` for targeted data, and follow `next_offset` until null.
+Check `oversized` before advancing a page. For compendiums obtain the pack ID
+with `get_compendiums` and pass `pack`. Prefer IDs over names. Check
+`isError` and validate the response before relying on data or reporting
+success. Reread the affected fields after a write. If Foundry returns
+`retryAfter` on a world snapshot, wait for the cooldown and reconnect before
+using cached metadata.
 
 ## Initial setup
 
@@ -104,8 +113,9 @@ Two mitigations, both required:
    hazard](#the-gm-election-hazard) for why. Assistant still satisfies
    `User#isGM` (which is `hasRole(ASSISTANT)`, not `role === GAMEMASTER`), so
    MCP keeps GM-level read/write on actors, items, scenes and journals. It
-   cannot change user roles or world-level settings; grant Gamemaster only if a
-   task genuinely needs that, and demote it again afterwards.
+   cannot change user roles or GM-only settings. Check the world's
+   `SETTINGS_MODIFY` permission for other world settings, including module
+   settings. Keep the MCP account at Assistant for routine maintenance.
 3. Configure the gitignored project `.env`:
 
    ```dotenv
@@ -137,11 +147,11 @@ Two mitigations, both required:
    Changes to `.env` or the launcher require restarting the MCP server process
    so bootstrap runs again; selecting a cached instance does not reload them.
 
-The runtime bootstrap discovers the active world, resolves the exact configured
-username to Foundry's internal user document ID, ensures the upstream
-credential cache is current with mode `0600`, and then starts MCP. An unchanged
-cache is not rewritten, so an already-configured Codex session can start under
-a read-only sandbox. It does not create Foundry users.
+The runtime bootstrap checks the active world and stores the configured user ID
+or username in the upstream credential cache with mode `0600`. It then starts
+MCP. The upstream client resolves the other identifier at login. Bootstrap
+leaves an unchanged cache alone, so an already-configured Codex session can
+start in a read-only sandbox. It never creates Foundry users.
 
 ## Diagnostics
 
@@ -155,7 +165,8 @@ ip route show default
 curl -ksS https://$(ip route show default | awk 'NR==1 {print $3}'):30000/api/status
 
 # Syntax and independent end-to-end validation
-bash -n .agents/cli/foundry-mcp/run.sh .agents/cli/foundry-mcp/install.sh
+bash -n .agents/cli/foundry-mcp/run.sh
+bash -n .agents/cli/foundry-mcp/install.sh
 node --check .agents/cli/foundry-mcp/bootstrap.cjs
 node --check .agents/cli/foundry-mcp/preload.cjs
 .agents/bin/foundry-mcp --print-endpoint
@@ -195,8 +206,9 @@ name may carry a server prefix).
 Common failures:
 
 - **No active world:** launch the world, not only Foundry's setup screen.
-- **Username not found:** exact-match `FOUNDRY_MCP_USER` against the active
-  world's users, or set `FOUNDRY_MCP_USER_ID` explicitly.
+- **Identity lookup failed.** Check the configured username for a unique match.
+  Upstream tries the exact name first, then a case-insensitive match. Use
+  `FOUNDRY_MCP_USER_ID` for disambiguation. It takes precedence if both are set.
 - **Authentication failed:** synchronize the Foundry password and `.env`.
 - **Certificate failure:** use `FOUNDRY_MCP_ALLOW_SELF_SIGNED=true` only for a
   known self-signed endpoint.
@@ -207,20 +219,17 @@ Common failures:
 
 ## Updating upstream
 
-Do not track `main` implicitly. Test a specific commit:
+Review the upstream changes and choose a specific commit. Use the manifest
+as the only pin. The installer delegates to vendor sync. After an authorized
+pin change, rebuild even if an old server is already installed.
 
 ```bash
-FOUNDRY_MCP_REF=<commit> .agents/cli/foundry-mcp/install.sh
-.agents/cli/foundry-mcp/smoke-test.sh
+.agents/harness vendor update foundry-vtt-mcp "$reviewed_commit"
+.agents/harness vendor sync foundry-vtt-mcp
+.agents/harness vendor status
+node --test .agents/cli/foundry-mcp/*.test.cjs
 ```
 
-Only move the pin after the compatibility shim and all smoke tests pass, and
-move it in **both** places:
-
-```bash
-.agents/harness vendor update foundry-vtt-mcp <commit>   # manifest (authoritative)
-.agents/harness vendor sync foundry-vtt-mcp              # re-checkout + rebuild
-```
-
-Then update the fallback `UPSTREAM_REF` in `install.sh` to match, and confirm
-with `.agents/harness vendor status`.
+Use the [launcher guide](../../cli/foundry-mcp/README.md) to check production
+dependencies and run the live smoke test with `--reconnect` outside play.
+Confirm the installed tool names and update examples when they change.

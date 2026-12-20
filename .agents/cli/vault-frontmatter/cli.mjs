@@ -11,7 +11,8 @@ const root = process.env.TTRPG_ROOT || process.cwd();
 
 await runCli(spec, process.argv.slice(2), async (values) => {
   const result = await runVaultFrontmatter(values, root);
-  if (!result.truncated) return result.text;
+  // JSON already carries the truncation flag and totals in the response.
+  if (!result.truncated || result.output === "json") return result.text;
   // Same rule as query-5etools: a cap the caller cannot see is a cap that gets
   // mistaken for a complete answer.
   // The total lives under a different key per action: find -> matchedCount,

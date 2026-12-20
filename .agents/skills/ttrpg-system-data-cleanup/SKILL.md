@@ -18,7 +18,7 @@ This skill is intentionally conservative. If the user says only "clean up the va
    - `CONFIRM CLEANUP full-data-reset`
    - `CONFIRM CLEANUP session-corpus:2026-08-08` — and this one needs a **second**
      acknowledgement; see [Retiring a whole session](#retiring-a-whole-session-session-corpusid)
-2. **Stay in the project root.** Verify `pwd` is `/path/to/ttrpg-agent` before running destructive commands.
+2. **Stay in the project root.** Replace `/path/to/ttrpg-agent` with the confirmed absolute path. Check the Git root and project manifest before any destructive command. Check all parent symlinks against the confirmed physical paths.
 3. **Only delete inside the allowed data roots** listed in this skill. Never use an unbounded `rm -rf`.
 4. **Preserve container directories and settings.** Delete contents, not backbone folders. After destructive cleanup, recreate the expected folder structure with `mkdir -p`; do not rely on tracked placeholder files.
 5. **Never touch protected paths** under this skill:
@@ -34,21 +34,27 @@ This skill is intentionally conservative. If the user says only "clean up the va
      recordings, so these are **not re-downloadable**
    - `vault/transcripts/_speakers.yaml` and `vault/transcripts/_lexicon.yaml` —
      hand-maintained user data that grows session over session
-6. **Prefer manifests over surprises.** Save a deletion manifest in `/tmp/` before deleting so the user can see what was targeted.
+6. **Require a complete manifest.** Use `mktemp` in `/tmp/` before deleting. Abort on any failed root check, inventory, sort or write. Reconfirm if the inventory has changed.
 7. **Use `find ... -mindepth 1` for directory contents.** This avoids deleting required parent folders.
 8. **Split destructive cleanup from qmd maintenance.** Do not run `rm`/`find -delete` and `.agents/bin/qmd update` in the same shell command. First complete deletion, recreate/verify the structure, then run qmd refresh as a separate command. If qmd fails, do not repeat deletion blindly; inspect the current state first.
-9. **Never `rm` inside a dataset directory.** Reclaiming the ~2 GB of decoded
-   audio and STT cache per recording is `.agents/bin/session-ingest prune`,
-   which drives the SDK's `prune()`, keeps the dataset's own record files
-   consistent, and refuses while the session chronicle is still unwritten. A
+9. **Never `rm` inside a dataset directory.** Use `.agents/bin/session-ingest prune`
+   for decoded PCM and extracted audio. It keeps SDK records consistent and
+   preserves the per-track STT cache. Deletion normally requires a chronicle. A
    hand-rolled `rm` there is one slip away from the irreplaceable class.
+   Apply these protections to datasets under `.cache/sessions/scratch/`
+   as well. Promotion changes the active run while leaving its dataset in
+   place. Earlier runs can remain linked too.
+10. **Preserve played-session records.** Always exclude `vault/notes/sessions/`
+    from broad note, vault and full-data resets, including a parent named in
+    `custom-paths`. A `session-corpus:<id>` request covers recording artifacts
+    only. Removing a played record requires the user to name that note in
+    the scope, inspect the inventory and confirm the exact target. Check
+    resolved paths as well as names, including any symlinks.
 
 ## Expected local data structure
 
-The repo does not track local data folders. They may be absent, real directories, or symlinks. Tooling should tolerate this and recreate structure with:
-
-The reliable way to recreate it is to source the environment contract, which
-owns the canonical skeleton and creates exactly the right directories:
+Local data roots can be absent, directories or symlinks. Recreate the
+standard folder structure by sourcing the environment contract.
 
 ```bash
 source ./.agents/env.sh
@@ -82,23 +88,23 @@ When the user has not chosen a precise scope, offer these options:
 
 | Scope | Deletes | Preserves / notes |
 |---|---|---|
-| `search-index` | `.cache/xdg/qmd/index.sqlite*` — the **files only** | Keeps `.cache/index/index.yml` (collection config) and every model store. Rebuild with `.agents/bin/qmd update`; run `.agents/bin/qmd embed` only if semantic search is needed. |
-| `all-index-caches` | `.cache/xdg/qmd/index.sqlite*` **plus** `.cache/index/index.yml` | Removes rebuildable qmd index *and* collection config. `env.sh` re-registers the collections on the next `.agents/bin/qmd` call. Must preserve every model store. Does **not** touch `.agents/`, `.pi/`, or `.claude/`. |
+| `search-index` | `.cache/xdg/qmd/index.sqlite{,-shm,-wal}` — the **files only** | Keeps `.cache/index/index.yml` (collection config) and every model store. Rebuild with `.agents/bin/qmd update`; run `.agents/bin/qmd embed` only if semantic search is needed. |
+| `all-index-caches` | `.cache/xdg/qmd/index.sqlite{,-shm,-wal}` **plus** `.cache/index/index.yml` | Removes rebuildable qmd index *and* collection config. `env.sh` re-registers the collections on the next `.agents/bin/qmd` call. Must preserve every model store. Does **not** touch `.agents/`, `.pi/`, or `.claude/`. |
 | `active-notes` | Markdown/content under `vault/notes/` or a selected subfolder/file | Keeps `vault/`, `vault/notes/`, `vault/.obsidian/`. **`vault/notes/sessions/` is the append-only record of play that happened** — a chronicle is not regenerable from anything once its transcript is pruned. Name it explicitly or it is not in scope. |
 | `ingested-books` | Generated book folders under `vault/library/books/`, either all or selected slugs | Keeps `vault/library/books/` directory. Does not delete source PDFs in `imports/books/`. |
-| `book-ingest-backups` | Stale `.<slug>.<timestamp>.bak` directories and `.<slug>.<timestamp>.bak.md` overview backups under `vault/library/books/` | Keeps current ingested content. These appear when book-ingest runs with `--keep-backup`. |
-| `vault-content` | Active vault content: `vault/notes/`, `vault/library/books/`, and generated data folders such as `vault/images/` if present | Keeps `vault/`, `vault/.obsidian/`, `vault/notes/`, `vault/library/books/`, and **`vault/transcripts/`** — rendered transcripts are session-corpus output with their own scope, not general vault content. Ask before deleting any unusual top-level vault folder. |
+| `book-ingest-backups` | Confirmed stale `.<slug>.<timestamp>.bak` directories under `vault/library/books/` | Keeps current ingested content. These appear when book-ingest runs with `--keep-backup`. |
+| `vault-content` | Active notes except played-session records, generated book folders and `vault/images/` if present | Keeps `vault/`, `vault/.obsidian/`, `vault/notes/`, **`vault/notes/sessions/`**, `vault/library/books/`, and **`vault/transcripts/`**. Ask before deleting any unusual top-level vault folder. |
 | `imports-books` | Source PDFs/EPUBs/etc. in `imports/books/`, either all or selected files | Keeps `imports/books/` directory. Does not remove ingested markdown; pair with `ingested-books` if desired. |
 | `imports-source-vault` | Contents of `imports/source-vault/` | Keeps `imports/source-vault/` directory. This removes legacy archive material used for migrations. |
 | `imports-fvtt-data` | Foundry export JSON/TXT/ZIP files in `imports/fvtt-data/` | Keeps `imports/fvtt-data/` directory. |
 | `imports-all` | Contents of `imports/books/`, `imports/source-vault/`, and `imports/fvtt-data/` | Keeps `imports/` and child directories. Warn about losing PDFs/archive/exports. Does **not** include the 5etools mirror — that is a vendored dependency, not user imports. |
-| `transcripts-rendered` | Rendered transcript folders `vault/transcripts/<session-id>/`, all or selected sessions | Keeps `vault/transcripts/` and the two hand-maintained `_speakers.yaml` / `_lexicon.yaml` files — those are refused under **every** scope. Rebuild with `.agents/bin/session-ingest render <session-id>`; the dataset it renders from must still exist. Follow with `.agents/bin/qmd update`. |
-| `session-derived` | API-regenerable session sidecars: the contents of `.cache/sessions/<id>/` (`provenance.json`, `inputs/`, `runs/`, `turns.class.jsonl`, `anchors.json`, `extraction.json`, `record.json`, `recap.draft.md`, `index.sqlite`) plus `.cache/sessions/scratch/` | Never touches `.cache/sessions/datasets/`. Regenerating costs OpenAI spend for the metered stages (`segment`, `extract`, `recap`, `glossary`). Deleting `anchors.json` invalidates every evidence link already cited in the vault until `render` re-runs, so prefer a named session over "all". |
-| `session-audio-prune` | GPU-regenerable dataset internals: `datasets/<recording_id>/pcm/`, `stt/`, `source/extracted/` — ~2 GB per session | **Not an `rm` scope.** Run `.agents/bin/session-ingest prune [--dry-run]`, which drives the SDK's `prune()` and refuses while the session chronicle is unwritten. This skill never hand-deletes inside a dataset directory. Re-deriving costs one GPU pass (~10 min per 3 h session), no API spend. |
-| `session-corpus:<id>` | **Everything** for one session: its dataset including `source/` (the original Craig archive), `.cache/sessions/<id>/`, and `vault/transcripts/<id>/` | **Nuclear, double confirmation.** See [Retiring a whole session](#retiring-a-whole-session-session-corpusid). Never implied by any other scope, never part of `full-data-reset`, one session id at a time. |
-| `full-data-reset` | `vault-content` + `imports-all` + `all-index-caches` | Preserves all backbone folders/settings, every model store, all vendored checkouts, and the **entire session corpus** (`.cache/sessions/`, `.cache/craig-stt/`, `vault/transcripts/`). Requires especially clear confirmation. |
-| `vendor-checkouts` | `.cache/vendor/<name>/` for an explicitly named vendor | **Separate opt-in scope. Never part of an index, imports, or full-data reset.** Re-clonable with `.agents/harness vendor sync <name>`, but 5etools is ~190 MB and foundry-vtt-mcp needs an `npm ci` rebuild. Warn that canonical 5e lookup stops working until restored. |
-| `tool-environments` | `.agents/cli/*/.venv` and `.agents/cli/*/node_modules` | Rebuildable with `.agents/harness bootstrap --apply`. Warn that book-ingest's venv pulls multi-GB torch/CUDA wheels back down. Never part of any data reset. |
+| `transcripts-rendered` | Confirmed rendered session directories with valid IDs under `vault/transcripts/` | Preserve unrelated directories, links, `_speakers.yaml` and `_lexicon.yaml`. Rebuild from a surviving dataset with `.agents/bin/session-ingest render --session <id>`. Follow with `.agents/bin/qmd update`. |
+| `session-derived` | Confirmed derived files in a named `.cache/sessions/<id>/` | Preserve `session.json`, `chronicle.freeze.json`, datasets and scratch runs. Some sidecars cost API spend to regenerate. Deleting `anchors.json` invalidates evidence links until `render` runs again. |
+| `session-audio-prune` | `pcm/` and `source/extracted/` through the SDK only | Use `.agents/bin/session-ingest prune --session <id> --dry-run` before confirmation. Keep the per-track STT cache and source archive. Scratch datasets are refused. |
+| `session-corpus:<id>` | One session's explicitly inventoried dataset including `source/` (the original Craig archive), sidecars and rendered transcript | **Nuclear, double confirmation.** See [Retiring a whole session](#retiring-a-whole-session-session-corpusid). Preserve played notes and freeze evidence. Never implied by any other scope, never part of `full-data-reset`, one session id at a time. |
+| `full-data-reset` | `vault-content` + `imports-all` + `all-index-caches` | Preserves all backbone folders/settings, every model store, all vendored checkouts, **played-session records** (`vault/notes/sessions/`) and the **entire session corpus** (`.cache/sessions/`, `.cache/craig-stt/`, `vault/transcripts/`). Requires especially clear confirmation. |
+| `vendor-checkouts` | `.cache/vendor/<name>/` for an explicitly named vendor | **Separate opt-in scope. Never part of an index, imports, or full-data reset.** Re-clonable with `.agents/harness vendor sync <name>`, but 5etools is ~440 MB with Git history and foundry-vtt-mcp needs an `npm ci` rebuild. Warn that canonical 5e lookup stops working until restored. |
+| `tool-environments` | `.agents/cli/*/.venv` and `.agents/cli/*/node_modules` | Restore enabled projects with `.agents/harness bootstrap --apply` and qmd with `.agents/cli/qmd/install.sh`. Craig installs on first use. Book ingestion may require multi-GB downloads. Never part of any data reset. |
 | `custom-paths` | Only explicitly listed paths under allowed data roots | Refuse anything outside the allowed roots below, and refuse the expensive and irreplaceable classes **even when explicitly listed**. |
 
 ### What lives under `.cache/`, and what may be deleted
@@ -108,7 +114,7 @@ safe. Classify by sub-path, never by root:
 
 | Class | Paths | Cleanup policy |
 |---|---|---|
-| **Rebuildable — safe to delete** | `.cache/xdg/qmd/index.sqlite*`, `.cache/index/index.yml` | The only things `search-index` / `all-index-caches` may touch. |
+| **Rebuildable — safe to delete** | `.cache/xdg/qmd/index.sqlite{,-shm,-wal}`, `.cache/index/index.yml` | The only things `search-index` / `all-index-caches` may touch. |
 | **Expensive — must survive every scope** | `.cache/xdg/qmd/models/` (~2.2 GB), `.cache/xdg/datalab/` (~3.3 GB), `.cache/craig-stt/` (whisper checkpoints, ~3 GB), `.cache/huggingface/`, `.cache/torch/`, `.cache/uv/`, `.cache/npm/` | Never deletable by any named scope. **Refuse even under `custom-paths`.** |
 | **Vendored — costly to restore** | `.cache/vendor/5etools/`, `.cache/vendor/foundry-vtt-mcp/` | `vendor-checkouts` scope only, one named vendor at a time. |
 | **Durable state — never a target** | `.agents/state/` (holds the live Foundry GM credential) | Not deletable by this skill under any scope, including `custom-paths`. |
@@ -117,11 +123,7 @@ safe. Classify by sub-path, never by root:
 > **The single most dangerous mistake available in this repo.**
 > `.cache/xdg/qmd/` contains **both** the rebuildable `index.sqlite` **and** the
 > 2.2 GB `models/` store. Never delete that *directory* or its contents
-> wholesale. Always target `index.sqlite*` as named files:
->
-> ```bash
-> rm -f .cache/xdg/qmd/index.sqlite .cache/xdg/qmd/index.sqlite-shm .cache/xdg/qmd/index.sqlite-wal
-> ```
+> wholesale. Use the [index cleanup block](#index-cleanup) for named files only.
 >
 > A `find .cache/xdg/qmd -mindepth 1 -delete`-shaped command costs hours of
 > re-downloading. Likewise, "allow `.cache/` as a cleanup root" is **not** an
@@ -139,16 +141,16 @@ and are worth wildly different amounts. Classify by sub-path here too:
 |---|---|---|
 | **Irreplaceable user data** | `.cache/sessions/datasets/*/source/` (the original Craig archive) and the dataset's own records: `*/dataset.json`, `*/segments.jsonl`, `*/meta.json`, `*/speech.jsonl` | **Refused under every scope, including `custom-paths`.** Craig expires recordings; once the archive is gone the session cannot be re-transcribed at any price. The only exception is the nuclear `session-corpus:<id>`, which exists precisely so this can never happen by accident. |
 | **Irreplaceable user data** | `vault/transcripts/_speakers.yaml`, `vault/transcripts/_lexicon.yaml` | **Refused under every scope, no exception** — not even `session-corpus:<id>`, which is per-session while these are cumulative. Hand-maintained, grown session over session, and the lexicon is also the correction dictionary every future render depends on. |
-| **Regenerable at GPU cost** | `.cache/sessions/datasets/*/pcm/` (~1.9 GB), `*/stt/`, `*/source/extracted/` | Only via `.agents/bin/session-ingest prune` (the SDK's `prune()`), **never `rm`**. Scope name: `session-audio-prune`. |
-| **Regenerable at API cost** | `.cache/sessions/<id>/` sidecars, `<id>/index.sqlite`, `.cache/sessions/scratch/` | Scope `session-derived`. Costs OpenAI spend to rebuild, nothing else. |
-| **Rendered output** | `vault/transcripts/<session-id>/` | Scope `transcripts-rendered`; rebuild with `.agents/bin/session-ingest render <session-id>`. |
+| **Decoded audio** | `.cache/sessions/datasets/*/pcm/` (~1.9 GB), `*/source/extracted/` | Only via `.agents/bin/session-ingest prune`. Preserve the STT cache in `stt/`. |
+| **Run data and bindings** | `.cache/sessions/scratch/`, `.cache/sessions/<id>/session.json` | Preserve current and historical datasets and their adoption links. Treat every scratch dataset like an original dataset. |
+| **Chronicle integrity** | `.cache/sessions/<id>/chronicle.freeze.json` | Preserve with the played record. Regenerating sidecars cannot restore the original freeze evidence. |
+| **Derived outputs** | Selected files under `.cache/sessions/<id>/` | Scope `session-derived`. Some stages incur OpenAI charges to rebuild. |
+| **Rendered output** | `vault/transcripts/<session-id>/` | Use `transcripts-rendered`. Rebuild with `.agents/bin/session-ingest render --session <id>`. |
 
-> **Deleting inside WSL does not give the disk back.** The ext4 VHDX grows and
-> never shrinks on its own, so `du` will drop by 2 GB and Windows will report no
-> change. Say this when reporting a large session cleanup, so nobody deletes
-> more looking for the space. Reclaiming it is a separate, deliberate
-> `wsl --shutdown` + `Optimize-VHD` / `diskpart compact vdisk` operation on the
-> Windows side — outside this skill.
+> **WSL disk space.** Report Linux free space separately from measured Windows
+> disk usage. The VHDX can remain large after deletion. If it does, provide the
+> measurements and explain manual compaction. Leave shutdown and compaction to
+> the owner unless explicitly requested.
 
 Allowed data roots for deletion are only:
 
@@ -160,15 +162,15 @@ vault/transcripts/<session-id>/     # rendered chunks only; never the _*.yaml fi
 imports/books/
 imports/source-vault/
 imports/fvtt-data/
-.cache/xdg/qmd/index.sqlite*        # named files only, never the directory
+.cache/xdg/qmd/index.sqlite{,-shm,-wal}        # named files only, never the directory
 .cache/index/index.yml              # named file only
 .cache/sessions/<session-id>/       # derived sidecars only
-.cache/sessions/scratch/            # disposable A/B re-transcription work dirs
 ```
 
-Note what is **not** in that list: `.cache/sessions/datasets/` in any form.
-Dataset contents are reached only through `session-ingest prune`, or through the
-`session-corpus:<id>` scope.
+Keep `.cache/sessions/datasets/` and `.cache/sessions/scratch/` out of broad
+and custom-path deletion, including requests that name an ancestor. Use the
+SDK-backed prune workflow for regenerable audio. Retiring a whole dataset
+requires the separate `session-corpus:<id>` scope.
 
 Everything else under `.cache/` — and all of `.agents/` — is out of scope
 except through the explicit `vendor-checkouts`, `tool-environments` and
@@ -179,12 +181,13 @@ Do not assume other `vault/*` folders are disposable. Inventory them and ask bef
 ## Confirmation workflow
 
 1. **Clarify scope.** If the user has not selected one of the scopes above, ask them to choose. Mention that multiple scopes can be combined.
-2. **Inventory.** Run non-destructive commands only:
+2. **Inventory.** Run non-destructive commands only. A preview is insufficient
+   for confirmation. Review the complete list from the scope's inventory step.
 
    ```bash
    pwd
    du -sh vault imports .cache/index .cache/xdg/qmd 2>/dev/null || true
-   find <target> -mindepth 1 -maxdepth 2 -print 2>/dev/null | sort | head -200
+   find "<target>" -mindepth 1 -maxdepth 2 -print | sort
    ```
 
    Record the size of the expensive class before and after, so a regression is
@@ -201,10 +204,15 @@ Do not assume other `vault/*` folders are disposable. Inventory them and ask bef
    ```bash
    du -sh .cache/sessions .cache/sessions/datasets vault/transcripts 2>/dev/null
    du -sh .cache/sessions/datasets/*/source .cache/sessions/datasets/*/pcm 2>/dev/null
-   .agents/bin/session-ingest doctor --json      # roots, disk by class, per-session state
+   du -sh .cache/sessions/scratch/* 2>/dev/null
+   .agents/bin/session-ingest doctor --json      # roots, disk by class, dataset summary
    ```
 
-   For selected book/import files, list the exact paths.
+   The doctor's aggregate scratch size does not establish that a run is
+   disposable. Match the requested session and recording to the active and
+   historical run paths via `ttrpg-session-ingest`. Keep any unverified,
+   shared or in-use path. Include the exact inventory and excluded paths in
+   the confirmation. For selected book/import files, list the exact paths.
 3. **Present plan.** Summarize:
    - scope(s)
    - paths to delete
@@ -219,14 +227,17 @@ Do not assume other `vault/*` folders are disposable. Inventory them and ask bef
 
 ## Command patterns
 
-Use these patterns as templates. Adjust only after the user confirms the exact scope.
+Run each template in a fresh Bash process from the verified repository
+root. Use the complete inventory step for the dry run and review it before
+confirmation. Check that the final inventory still matches before removing
+anything. Never suppress errors in a destructive block.
 
 Important execution rule: **run cleanup commands and qmd commands separately**. A qmd error should not obscure whether deletion succeeded or leave the agent tempted to rerun a destructive block.
 
 After every destructive block, run a separate verification command such as:
 
 ```bash
-cd /path/to/ttrpg-agent
+cd -- /path/to/ttrpg-agent || exit 2
 find vault -maxdepth 3 -mindepth 1 -type d -print 2>/dev/null | sort
 find .cache -maxdepth 3 -mindepth 1 -type d -print 2>/dev/null | sort
 find imports -maxdepth 2 -mindepth 1 -type d -print 2>/dev/null | sort
@@ -243,81 +254,78 @@ the canonical skeleton, so there is no second list to keep in sync:
 source ./.agents/env.sh
 ```
 
-### Search index only
+### Index cleanup
+
+Use the matching scope for the exact named files. A missing database or config
+is harmless. Keep any unrelated backups and the adjacent models directory.
 
 ```bash
 set -euo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-search-index.txt"
-# Named files only. .cache/xdg/qmd/ also holds models/ (~2.2 GB) — never delete
-# the directory or sweep its contents.
-find .cache/xdg/qmd -maxdepth 1 -type f -name 'index.sqlite*' -print | sort > "$manifest"
-rm -f .cache/xdg/qmd/index.sqlite .cache/xdg/qmd/index.sqlite-shm .cache/xdg/qmd/index.sqlite-wal
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+scope=search-index  # or all-index-caches
+files=(.cache/xdg/qmd/index.sqlite{,-shm,-wal})
+case "$scope" in
+  search-index) ;;
+  all-index-caches) files+=(.cache/index/index.yml) ;;
+  *) exit 2 ;;
+esac
+targets=()
+for file in "${files[@]}"; do
+  [[ ! -L "$file" ]] || exit 2
+  [[ -e "$file" ]] || continue
+  [[ -f "$file" ]] || exit 2
+  targets+=("$file")
+done
+(( ${#targets[@]} )) || exit 0
+manifest=$(mktemp "/tmp/ttrpg-agent-cleanup-$scope.XXXXXXXX")
+printf '%s\n' "${targets[@]}" > "$manifest"
 printf 'Manifest: %s\n' "$manifest"
+rm -- "${targets[@]}"
 ```
 
-Then, in a **separate** command, rebuild if the user wants search usable immediately:
+The qmd launcher can restore the `notes`, `books`, `archive` and `transcripts`
+collections. Check model stores before rebuilding with a separate command.
 
-```bash
-cd /path/to/ttrpg-agent
-source ./.agents/env.sh
-.agents/bin/qmd update
-# .agents/bin/qmd embed   # only when semantic search/vectors are needed
-.agents/bin/qmd status
-```
+### Active notes and vault content
 
-### All index caches
+Use this block only for the entire confirmed scope. For selected paths,
+follow the instructions below the block. The same block with
+`scope=vault-content` handles the vault portion of `full-data-reset`.
+Use the inventory loop alone for the dry run. Verify that the list excludes
+`vault/notes/sessions/` and all its descendants. Run the destructive phase
+only after confirmation. Recreate the skeleton in the separate environment
+step above.
 
 ```bash
 set -euo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-all-index-caches.txt"
-# Index sqlite + collection config, as named files. Nothing else under .cache/
-# is in scope: .cache/xdg/qmd/models, .cache/xdg/datalab, huggingface, torch,
-# uv, npm and vendor/ all stay.
-{
-  find .cache/xdg/qmd -maxdepth 1 -type f -name 'index.sqlite*' -print 2>/dev/null
-  find .cache/index -maxdepth 1 -type f -name 'index.yml' -print 2>/dev/null
-} | sort > "$manifest" || true
-rm -f .cache/xdg/qmd/index.sqlite .cache/xdg/qmd/index.sqlite-shm .cache/xdg/qmd/index.sqlite-wal
-rm -f .cache/index/index.yml
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+scope=active-notes  # or vault-content
+case "$scope" in
+  active-notes) roots=(vault/notes) ;;
+  vault-content) roots=(vault/notes vault/library/books vault/images) ;;
+  *) exit 2 ;;
+esac
+manifest=$(mktemp "/tmp/ttrpg-agent-cleanup-$scope.XXXXXXXX")
+for dir in "${roots[@]}"; do
+  [ -d "$dir" ] || continue
+  find "$dir" -mindepth 1 -path vault/notes/sessions -prune -o -print || exit 2
+done | sort > "$manifest"
 printf 'Manifest: %s\n' "$manifest"
+# After confirmation only:
+for dir in "${roots[@]}"; do
+  [ -d "$dir" ] || continue
+  find "$dir" -mindepth 1 -maxdepth 1 ! -path vault/notes/sessions -exec rm -rf -- {} +
+done
 ```
 
-`env.sh` re-registers the `notes` / `books` / `archive` collections on the next
-`.agents/bin/qmd` call, so removing `index.yml` is recoverable. Confirm the
-expensive class is intact before rebuilding:
-
-```bash
-du -sh .cache/xdg/qmd/models .cache/xdg/datalab
-```
-
-### Active notes, selected subtree, or selected markdown files
-
-For all active notes:
-
-```bash
-set -euo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-active-notes.txt"
-find vault/notes -mindepth 1 -print 2>/dev/null | sort > "$manifest" || true
-find vault/notes -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-mkdir -p vault/notes vault/notes/{images,mechanics,readalouds,sessions,state,npcs,locations,factions}
-printf 'Manifest: %s\n' "$manifest"
-```
-
-For selected markdown files, avoid broad globs in `rm`. Build and review the list first, then delete that exact list:
-
-```bash
-find vault/notes/<subfolder> -type f -name '*.md' -print | sort
-# after confirmation:
-find vault/notes/<subfolder> -type f -name '*.md' -delete
-find vault/notes/<subfolder> -type d -empty -delete
-mkdir -p vault/notes
-```
+For a selected subtree, limit the inventory to that subtree. For selected
+files, record the exact confirmed paths in a manifest under `/tmp` and remove
+only those files. Avoid broad globs, recursive deletion of a parent directory
+and re-running a discovery query with `-delete`. If a session note was
+explicitly named, include its exact filename in the confirmation and preserve
+the other records and the `sessions/` directory.
 
 ### Ingested books
 
@@ -325,63 +333,49 @@ For all ingested books:
 
 ```bash
 set -euo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-ingested-books.txt"
-find vault/library/books -mindepth 1 -print 2>/dev/null | sort > "$manifest" || true
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+manifest=$(mktemp /tmp/ttrpg-agent-cleanup-ingested-books.XXXXXXXX)
+find vault/library/books -mindepth 1 -print | sort > "$manifest"
 find vault/library/books -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 mkdir -p vault/library/books
 printf 'Manifest: %s\n' "$manifest"
 ```
 
-For selected slugs, delete only exact directories that exist under `vault/library/books/`:
-
-```bash
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-ingested-books-selected.txt"
-printf '%s\n' vault/library/books/<confirmed-slug-1> vault/library/books/<confirmed-slug-2> > "$manifest"
-rm -rf -- vault/library/books/<confirmed-slug-1> vault/library/books/<confirmed-slug-2>
-mkdir -p vault/library/books
-printf 'Manifest: %s\n' "$manifest"
-```
+For selected slugs, inventory only the confirmed direct children of
+`vault/library/books/`. Reject links and path components such as `..`. Use a
+private manifest and delete only those exact directories.
 
 ### book-ingest backups
 
-Stale `.<slug>.<timestamp>.bak` directories and
-`.<slug>.<timestamp>.bak.md` overview files appear under `vault/library/books/`
-when book-ingest is run with `--keep-backup` (or when backups from a failed/manual
-run were preserved). The leading dot keeps qmd from indexing them, but they
-still use disk.
+Book ingestion with `--keep-backup` retains the previous book directory
+as `.<slug>.<YYYYMMDDhhmmss>.bak`. Inventory candidate directories, then
+confirm exact names. Preserve any unrelated or unverified backups.
 
 Inventory first:
 
 ```bash
-find vault/library/books -mindepth 1 -maxdepth 1 \( -type d -name '.*.bak' -o -type f -name '.*.bak.md' \) | sort
+find vault/library/books -mindepth 1 -maxdepth 1 -type d -name '.*.bak' | sort
 ```
 
-Drop all of them:
+For confirmed backups only, use the following template.
 
 ```bash
 set -euo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-book-ingest-backups.txt"
-find vault/library/books -mindepth 1 -maxdepth 1 \( -type d -name '.*.bak' -o -type f -name '.*.bak.md' \) \
-  -print 2>/dev/null | sort > "$manifest"
-find vault/library/books -mindepth 1 -maxdepth 1 \( -type d -name '.*.bak' -o -type f -name '.*.bak.md' \) \
-  -exec rm -rf -- {} +
-printf 'Manifest: %s\n' "$manifest"
-```
-
-Drop a specific timestamped backup:
-
-```bash
-target="vault/library/books/.<slug>.<timestamp>.bak"
-test -e "$target" || { echo "no such backup"; exit 1; }
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-book-ingest-backup-single.txt"
-printf '%s\n' "$target" > "$manifest"
-rm -rf -- "$target"
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+names=("<confirmed-backup-basename>")
+targets=()
+for name in "${names[@]}"; do
+  [[ "$name" =~ ^\.[^/]+\.[0-9]{14}\.bak$ ]] || exit 2
+  target="vault/library/books/$name"
+  [[ -d "$target" && ! -L "$target" ]] || exit 2
+  targets+=("$target")
+done
+(( ${#targets[@]} )) || exit 0
+manifest=$(mktemp /tmp/ttrpg-agent-cleanup-book-ingest-backups.XXXXXXXX)
+find "${targets[@]}" -print | sort > "$manifest"
+rm -rf -- "${targets[@]}"
 printf 'Manifest: %s\n' "$manifest"
 ```
 
@@ -390,45 +384,21 @@ skip these directories.
 
 ### Vault content reset
 
-Use this only after the user confirms `vault-content` or as part of `full-data-reset`.
-
-When possible, recreate the existing empty folder structure under `vault/` so the workspace layout remains recognizable.
-
-```bash
-set -euo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-vault-content.txt"
-{
-  find vault/notes -mindepth 1 -print 2>/dev/null || true
-  find vault/library/books -mindepth 1 -print 2>/dev/null || true
-  find vault/images -mindepth 1 -print 2>/dev/null || true
-} | sort > "$manifest"
-for dir in vault/notes vault/library/books vault/images; do
-  if [ -d "$dir" ]; then
-    find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-  fi
-done
-mkdir -p vault/notes vault/notes/{images,mechanics,readalouds,sessions,state,npcs,locations,factions} vault/library/books
-printf 'Manifest: %s\n' "$manifest"
-```
-
-This intentionally preserves `vault/.obsidian/`, `vault/transcripts/`, and any
-unlisted top-level `vault/*` folder. Rendered transcripts are the session
-corpus's output, not general vault content — they have their own
-`transcripts-rendered` scope and must be asked for by name.
+After confirmation, use the [active notes block](#active-notes-and-vault-content)
+with `scope=vault-content`. This preserves `vault/.obsidian/`,
+`vault/notes/sessions/`, `vault/transcripts/` and unlisted top-level vault
+folders. Verify that the played records from the dry run survived. Rendered
+transcripts have their own `transcripts-rendered` scope.
 
 ### Imports cleanup
 
-Use the same content-only pattern. Examples:
-
-Unlike the blocks above, these previously referenced `$manifest` without ever
-setting it — which wrote no manifest and *still deleted*. Every destructive
-block must define its own `stamp`/`manifest`. Run one scope at a time:
+Run one confirmed whole-directory scope at a time. For individual files use
+only the confirmed paths.
 
 ```bash
-set -uo pipefail
-cd /path/to/ttrpg-agent
+set -euo pipefail
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
 scope="imports-books"          # or imports-source-vault | imports-fvtt-data
 case "$scope" in
   imports-books)        target="imports/books" ;;
@@ -436,9 +406,8 @@ case "$scope" in
   imports-fvtt-data)    target="imports/fvtt-data" ;;
   *) echo "unknown scope: $scope" >&2; exit 2 ;;
 esac
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-${scope}.txt"
-find "$target" -mindepth 1 -print 2>/dev/null | sort > "$manifest" || true
+manifest=$(mktemp "/tmp/ttrpg-agent-cleanup-$scope.XXXXXXXX")
+find "$target" -mindepth 1 -print | sort > "$manifest"
 test -s "$manifest" || { echo "nothing to delete in $target"; exit 0; }
 find "$target" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 mkdir -p "$target"
@@ -456,39 +425,36 @@ checkout under `.cache/vendor/5etools`, not user-supplied material.
 
 ### Rendered transcripts
 
-`transcripts-rendered` deletes whole `vault/transcripts/<session-id>/` folders
-and nothing else. The `_*.yaml` files sit one level up and are excluded by the
-`-mindepth 1 -maxdepth 1 -type d` shape below — keep it, do not "simplify" it
-into a glob that would sweep them in.
+Inventory direct children of `vault/transcripts/` and confirm each rendered
+session directory, including when removing all rendered sessions. Populate
+the array with those exact IDs. Check dates against the adopted sessions.
+The pattern matches the CLI's `YYYY-MM-DD[-suffix]` syntax. Reject links and
+invalid session IDs before deletion. Preserve unrelated directories and files.
 
 ```bash
-set -uo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-transcripts-rendered.txt"
-# Directories only: _speakers.yaml and _lexicon.yaml are files and stay.
-find vault/transcripts -mindepth 1 -maxdepth 1 -type d -print 2>/dev/null | sort > "$manifest" || true
-test -s "$manifest" || { echo "no rendered transcripts"; exit 0; }
-find vault/transcripts -mindepth 1 -maxdepth 1 -type d -exec rm -rf -- {} +
-mkdir -p vault/transcripts
+set -euo pipefail
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+ids=("<confirmed-session-id>")
+targets=()
+for id in "${ids[@]}"; do
+  [[ "$id" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]+)?$ ]] || exit 2
+  target="vault/transcripts/$id"
+  [[ -d "$target" && ! -L "$target" ]] || exit 2
+  targets+=("$target")
+done
+(( ${#targets[@]} )) || exit 0
+manifest=$(mktemp /tmp/ttrpg-agent-cleanup-transcripts-rendered.XXXXXXXX)
+find "${targets[@]}" -print | sort > "$manifest"
 printf 'Manifest: %s\n' "$manifest"
-```
-
-For selected sessions, name the exact directories instead:
-
-```bash
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-transcripts-rendered-selected.txt"
-printf '%s\n' vault/transcripts/<confirmed-session-id> > "$manifest"
-rm -rf -- vault/transcripts/<confirmed-session-id>
-printf 'Manifest: %s\n' "$manifest"
+rm -rf -- "${targets[@]}"
 ```
 
 Then, as a separate command, refresh the index so the `transcripts` collection
 stops returning deleted chunks:
 
 ```bash
-cd /path/to/ttrpg-agent
+cd -- /path/to/ttrpg-agent || exit 2
 .agents/bin/qmd update
 ```
 
@@ -500,61 +466,69 @@ ls -l vault/transcripts/_speakers.yaml vault/transcripts/_lexicon.yaml
 
 ### Derived session data
 
-`session-derived` removes the sidecars under `.cache/sessions/<id>/` — what
-`segment`, `extract`, `recap` and `record` produced, plus the disposable
-`index.sqlite` and the `scratch/` work dirs. `.cache/sessions/datasets/` is not
-in scope and must not appear in the manifest.
+`session-derived` targets only named sidecars in a single session directory.
+Keep `session.json` (links to every adopted run), `chronicle.freeze.json`
+and all datasets, including those under `scratch/`. An `adopt --promote`
+operation selects the new run without relocating it. Never sweep the scratch
+root. A separately requested cleanup of a disposable scratch file requires
+evidence that it is outside all datasets and run bindings, a dry-run
+inventory and explicit confirmation. Preserve it if there is any uncertainty.
 
 Prefer one named session. Deleting `anchors.json` breaks every evidence link
 already cited in the vault until `render` runs again, so a blanket wipe across
 all sessions is rarely what the user means — confirm that explicitly.
 
 ```bash
-set -uo pipefail
-cd /path/to/ttrpg-agent
+set -euo pipefail
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
 id="<confirmed-session-id>"
-test -d ".cache/sessions/$id" || { echo "no such session: $id"; exit 1; }
-case "$id" in datasets|scratch) echo "refusing: '$id' is not a session id" >&2; exit 2 ;; esac
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-session-derived-${id}.txt"
-find ".cache/sessions/$id" -mindepth 1 -print 2>/dev/null | sort > "$manifest" || true
-find ".cache/sessions/$id" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+[[ "$id" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]+)?$ ]] || exit 2
+root=".cache/sessions/$id"
+[[ -d "$root" && ! -L "$root" ]] || exit 2
+# Narrow this list to the confirmed outputs. Never glob the session root.
+targets=()
+for file in qa.json turns.class.jsonl anchors.json extraction.json record.json recap.draft.md index.sqlite; do
+  if [[ -f "$root/$file" && ! -L "$root/$file" ]]; then
+    targets+=("$root/$file")
+  fi
+done
+(( ${#targets[@]} )) || exit 0
+manifest=$(mktemp "/tmp/ttrpg-agent-cleanup-session-derived-$id.XXXXXXXX")
+printf '%s\n' "${targets[@]}" > "$manifest"
+rm -- "${targets[@]}"
 printf 'Manifest: %s\n' "$manifest"
 ```
 
-The `scratch/` root is disposable in its entirety:
+Confirm both dataset locations and the session links survived.
 
 ```bash
-find .cache/sessions/scratch -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
-mkdir -p .cache/sessions/scratch
-```
-
-Confirm the datasets root is untouched:
-
-```bash
-du -sh .cache/sessions/datasets 2>/dev/null
+du -sh .cache/sessions/datasets .cache/sessions/scratch 2>/dev/null
+.agents/bin/session-ingest doctor --json
 ```
 
 ### Pruning session audio (`session-audio-prune`)
 
-This is not a `rm` recipe and must not be turned into one. The ~2 GB of decoded
-`pcm/` and cached `stt/` output per recording comes off through the tool that
-owns the dataset format:
+Use the SDK-backed CLI to remove decoded PCM and extracted audio. It
+preserves the source archive, dataset records and reusable per-track STT
+cache. Scratch datasets are refused even if promoted. Inventory the named
+session before asking for confirmation. A dry run works before a chronicle
+exists.
 
 ```bash
-cd /path/to/ttrpg-agent
-.agents/bin/session-ingest prune --dry-run          # inventory, deletes nothing
-.agents/bin/session-ingest prune                    # after confirmation
+set -euo pipefail
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+id="<confirmed-session-id>"
+manifest=$(mktemp /tmp/ttrpg-agent-cleanup-prune.XXXXXXXX)
+.agents/bin/session-ingest prune --session "$id" --dry-run --json | tee "$manifest"
+printf 'Manifest: %s\n' "$manifest"
 ```
 
-`prune` refuses while the session chronicle is still unwritten, keeps the
-dataset's own record files consistent, and never touches `source/`. If it
-refuses, that is the answer — report it rather than reaching for `find`.
-Re-deriving what it removed costs one GPU pass (~10 min for a 3 h session) and
-no API spend, so this is the cheapest large reclaim available.
-
-Remember the VHDX caveat when reporting: under WSL the space will not show up
-on the Windows side without a separate compaction step.
+After confirmation, verify the same root and inventory. Run
+`.agents/bin/session-ingest prune --session <id>` separately. Normal deletion
+requires a matching chronicle. Report a refusal and leave the data intact.
+Distinguish reclaimed Linux space from any measured Windows savings.
 
 ### Retiring a whole session (`session-corpus:<id>`)
 
@@ -574,20 +548,34 @@ unprompted — if a user asks for "space back", offer `session-audio-prune` and
 `session-derived` first and show what each would reclaim. Never combine it with
 another scope, and never run it for more than one session id at a time.
 
+The template below assumes one confirmed, unshared dataset under
+`.cache/sessions/datasets/`. If the session has multiple runs or a linked
+scratch dataset, inventory every binding before confirmation and adapt the
+exact target list to the confirmed dataset paths. Keep unconfirmed links and
+the directories containing them. Never infer ownership from a directory
+name or discard a linked dataset by deleting its parent.
+
 ```bash
-set -uo pipefail
-cd /path/to/ttrpg-agent
+set -euo pipefail
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
 id="<confirmed-session-id>"
-rec="<confirmed-recording-id>"       # from session.json / `session-ingest doctor`
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-session-corpus-${id}.txt"
+rec="<confirmed-recording-id>"
+[[ "$id" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-z0-9]+)?$ ]] || exit 2
+case "$rec" in ''|.|..|*/*) exit 2 ;; esac
+root=".cache/sessions/$id"
+dataset=".cache/sessions/datasets/$rec"
+transcript="vault/transcripts/$id"
+[[ -d "$root" && ! -L "$root" && -d "$dataset" && ! -L "$dataset" ]] || exit 2
+[[ ! -L "$transcript" && ( ! -e "$transcript" || -d "$transcript" ) ]] || exit 2
+manifest=$(mktemp "/tmp/ttrpg-agent-cleanup-session-corpus-$id.XXXXXXXX")
 {
-  find ".cache/sessions/$id" -mindepth 1 -print 2>/dev/null
-  find ".cache/sessions/datasets/$rec" -mindepth 1 -maxdepth 2 -print 2>/dev/null
-  find "vault/transcripts/$id" -mindepth 1 -print 2>/dev/null
-} | sort > "$manifest" || true
-rm -rf -- ".cache/sessions/$id" ".cache/sessions/datasets/$rec" "vault/transcripts/$id"
-mkdir -p .cache/sessions/datasets vault/transcripts
+  find "$root" -mindepth 1 ! -name chronicle.freeze.json -print
+  find "$dataset" -print
+  if [ -d "$transcript" ]; then find "$transcript" -print; fi
+} | sort > "$manifest"
+find "$root" -mindepth 1 -maxdepth 1 ! -name chronicle.freeze.json -exec rm -rf -- {} +
+rm -rf -- "$dataset" "$transcript"
 printf 'Manifest: %s\n' "$manifest"
 ```
 
@@ -602,17 +590,19 @@ ls .cache/sessions/datasets
 ### Vendored checkouts (separate opt-in scope)
 
 Only on an explicit `vendor-checkouts` request naming the vendor. Warn first:
-5etools is ~190 MB to re-clone and canonical 5e lookup stops working until it
+5etools is about 440 MB with Git history and canonical 5e lookup stops working until it
 is restored; foundry-vtt-mcp needs an `npm ci` rebuild.
 
 ```bash
 set -euo pipefail
-cd /path/to/ttrpg-agent
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
 name="5etools"                       # or foundry-vtt-mcp — one named vendor only
 test -d ".cache/vendor/$name" || { echo "no such vendor: $name"; exit 1; }
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-vendor-${name}.txt"
-find ".cache/vendor/$name" -mindepth 1 -maxdepth 2 -print 2>/dev/null | sort > "$manifest" || true
+case "$name" in 5etools|foundry-vtt-mcp) ;; *) exit 2 ;; esac
+[[ ! -L ".cache/vendor/$name" ]] || exit 2
+manifest=$(mktemp "/tmp/ttrpg-agent-cleanup-vendor-$name.XXXXXXXX")
+find ".cache/vendor/$name" -print | sort > "$manifest"
 rm -rf -- ".cache/vendor/$name"
 printf 'Manifest: %s\nRestore with: .agents/harness vendor sync %s\n' "$manifest" "$name"
 ```
@@ -623,15 +613,15 @@ Only on an explicit `tool-environments` request. Rebuildable, but book-ingest's
 venv pulls multi-GB torch/CUDA wheels back down.
 
 ```bash
-set -uo pipefail
-cd /path/to/ttrpg-agent
-stamp=$(date +%Y%m%d-%H%M%S)
-manifest="/tmp/ttrpg-agent-cleanup-${stamp}-tool-environments.txt"
-find .agents/cli -mindepth 2 -maxdepth 2 \( -name .venv -o -name node_modules \) -print \
-  | sort > "$manifest" || true
-find .agents/cli -mindepth 2 -maxdepth 2 \( -name .venv -o -name node_modules \) \
+set -euo pipefail
+cd -- /path/to/ttrpg-agent || exit 2
+[[ "$PWD" == "$(git rev-parse --show-toplevel)" && -f .agents/manifest.toml ]] || exit 2
+manifest=$(mktemp /tmp/ttrpg-agent-cleanup-tool-environments.XXXXXXXX)
+find .agents/cli -mindepth 2 -maxdepth 2 -type d \( -name .venv -o -name node_modules \) -print \
+  | sort > "$manifest"
+find .agents/cli -mindepth 2 -maxdepth 2 -type d \( -name .venv -o -name node_modules \) \
   -exec rm -rf -- {} +
-printf 'Manifest: %s\nRestore with: .agents/harness bootstrap --apply\n' "$manifest"
+printf 'Manifest: %s\nRun .agents/harness bootstrap --apply, then .agents/cli/qmd/install.sh for search. Craig reinstalls on first use.\n' "$manifest"
 ```
 
 ### Full data reset
@@ -644,10 +634,9 @@ A full reset is just the confirmed combination of:
 
 It does **not** include `vendor-checkouts`, `tool-environments`, or any session
 scope; none of those is implied by "reset the data". In particular the session
-corpus survives a full reset untouched — `.cache/sessions/`, `.cache/craig-stt/`
-and `vault/transcripts/` all stay, because the recordings inside are
-irreplaceable and a "reset" is by definition something the user expects to be
-able to recover from.
+corpus and played-session records survive a full reset. Preserve
+`.cache/sessions/`, `.cache/craig-stt/`, `vault/transcripts/` and
+`vault/notes/sessions/` in their entirety.
 
 Run the individual blocks, not a single `rm -rf vault imports .cache`. Recreate
 the structure afterwards by sourcing the environment contract, then confirm the
@@ -656,7 +645,7 @@ expensive and irreplaceable classes survived:
 ```bash
 source ./.agents/env.sh
 du -sh .cache/xdg/qmd/models .cache/xdg/datalab .cache/craig-stt .cache/vendor 2>/dev/null
-du -sh .cache/sessions vault/transcripts 2>/dev/null
+du -sh .cache/sessions vault/transcripts vault/notes/sessions 2>/dev/null
 ```
 
 ## Post-cleanup qmd handling
@@ -664,7 +653,7 @@ du -sh .cache/sessions vault/transcripts 2>/dev/null
 Run qmd handling only after the destructive block has completed and the structure has been verified. Use a separate shell command:
 
 ```bash
-cd /path/to/ttrpg-agent
+cd -- /path/to/ttrpg-agent || exit 2
 source ./.agents/env.sh
 .agents/bin/qmd update
 .agents/bin/qmd status
@@ -704,7 +693,7 @@ Refuse or re-clarify if:
   its own double confirmation; the two `_*.yaml` files have no deletion path at
   all under this skill.
 - A request would `rm` inside `.cache/sessions/datasets/` to reclaim space —
-  including `pcm/`, `stt/` or `source/extracted/`, which really are regenerable.
+  including `pcm/`, `stt/` or `source/extracted/`. The CLI preserves `stt/`.
   That is `.agents/bin/session-ingest prune`, and going around the SDK is how a
   neighbouring `source/` gets caught in a glob. If `prune` refuses, report the
   refusal; do not work around it.

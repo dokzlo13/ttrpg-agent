@@ -65,12 +65,12 @@ skills when creating durable active-vault content.
 
 | Path | Read? | Write? | Purpose |
 |---|---:|---:|---|
-| `.agents/` | yes | it *is* the project | Canonical toolchain: `env.sh`, `bin/`, `cli/`, `skills/`, `prompts/`, `chains/`. See `.agents/README.md`. |
+| `.agents/` | yes | it *is* the project | Canonical toolchain: `env.sh`, `bin/`, `cli/`, `skills/`, `prompts/`, `agents/`, `chains/`. See `.agents/README.md`. |
 | `.agents/state/` | no | tooling only | Durable gitignored state (Foundry credential). Never a cleanup target. |
 | `.pi/`, `.claude/`, `.codex/` | yes | **mostly generated** | Harness adapters. Emitted by `.agents/harness sync` — do not hand-edit. Hand-authored exceptions: `.pi/settings.json`, `.pi/mcp.json`, `.pi/extensions/`, `.claude/settings.local.json`. |
 | `.cache/` | no | tooling only | Single cache root. Rebuildable: `xdg/qmd/index.sqlite*`, `index/index.yml`. **Must survive cleanup:** `xdg/qmd/models/` and `xdg/datalab/` (~5.5 GB), `huggingface/`, `torch/`, `uv/`, `npm/`, `vendor/`. |
 | `.cache/vendor/5etools/` | yes | no | Canonical 5e data mirror — a pinned vendor checkout, reached via `$TTRPG_5ETOOLS_DIR`. |
-| `.cache/sessions/` | no | tooling only | Transcription corpus: `datasets/` (craig-stt's, SDK-only) plus per-session derived artifacts. `datasets/*/source/` is the original Craig archive and is **irreplaceable** — Craig expires recordings. Reclaim space only with `session-ingest prune`, never `rm`. |
+| `.cache/sessions/` | no | tooling only | Transcription corpus with SDK-managed datasets and per-session records. A promoted run can still refer to a dataset in `scratch/`. Protect original recordings there too. `datasets/*/source/` is the original Craig archive and is **irreplaceable** — Craig expires recordings. Reclaim space only with `session-ingest prune`, never `rm`. |
 | `imports/books/` | file list/input only | no | Raw books supplied by the user. |
 | `imports/source-vault/` | yes | **no** | Legacy archive, read-only. |
 | `imports/fvtt-data/` | yes | **yes** | The one writable exception under `imports/`: local staging for targeted Foundry VTT exports. |
@@ -208,7 +208,7 @@ Use these when new external files need to become usable local reference material
 | One-off non-book PDF/handout/raw Marker debug conversion | `ttrpg-import-raw-pdf` |
 | Legacy/archive note import | `ttrpg-import-archive-vault` |
 
-The book-ingest CLI's `next_steps` is the agent contract: run them in order,
+The book-ingest CLI’s `next_steps` is the agent contract: run them in order,
 don't invent omitted steps. With `OPENAI_API_KEY` present, every metered
 follow-on plus `qmd update && qmd embed` is emitted; without a key, only the
 qmd refresh is. See `ttrpg-import-book-pdf` for details.
@@ -245,6 +245,12 @@ Keep importer format, clickable prose, and system implementation separate.
 | Foundry dnd5e system implementation: activities, effects, advancements, hooks, formulas | `ttrpg-foundry-dnd5e-wiki` |
 | Configure, reconnect, smoke-test, or troubleshoot live Foundry MCP access | `ttrpg-foundry-mcp`; routine live-world operations use the `foundry-vtt` MCP tools directly |
 
+For a live connection, check the tools the running server actually advertises.
+The pinned server provides `get_documents` for paginated summaries and
+`get_document` for one record. Specify `collection`, use stable IDs and
+request only needed fields. Read back controlled changes and disconnect the
+maintenance client before play. See `ttrpg-foundry-mcp` for details.
+
 Importer rule: main statblock importer text must be plain WotC-style prose.
 Foundry enrichers belong only in a separate post-import section.
 
@@ -268,7 +274,13 @@ authorizes a `status: draft` note via `ttrpg-vault-authoring`. One-session
 agendas and post-session reconciliation remain normal collaboration, not
 campaign design.
 
-Image generation is metered; only call it on explicit user request.
+Generate images only on explicit request. Check the current tools and account
+mode. Prefer a subscription-backed native generator (in Codex, `image_gen`
+with ChatGPT sign-in) unless the user chooses another route. Follow
+`ttrpg-create-image-gen` to place the selected file and required Markdown
+asset note together. Pi's `generate_image` and the CLI use the metered API
+for generation. Never silently switch to that API. The CLI's `--native-file`
+mode imports a completed result offline.
 
 ### 8. System maintenance and destructive cleanup
 
@@ -334,14 +346,14 @@ their results. Otherwise work inline; tool availability is a session fact.
 **Available on every harness:**
 
 - Open-ended creative design with several viable directions →
-  `creative-brainstorm`. Under pi this is the saved chain; under Claude Code it
+  `creative-brainstorm`. Under pi this runs via `.pi/workflows/creative-brainstorm.js`. Under Claude Code it
   is `.claude/workflows/creative-brainstorm.js`. Its ideator and curator agents
   are internal stages — do not invoke them directly. Both are generated from
   `.agents/chains/creative-brainstorm/spec.json`. Under Codex, follow the skill's
   native-collaboration path when exposed, or its inline fallback.
 
 **pi only** — `statblock-converter` and `researcher` are pi subagent definitions
-in `.pi/agents/`; those named definitions are not installed in Claude or Codex:
+generated into `.pi/agents/` from `.agents/agents/`. For Claude and Codex use the corresponding skills.
 
 - One non-5e statblock conversion → `statblock-converter`.
 - Broad fact-finding across books/notes/archive/web → `researcher`.
@@ -382,11 +394,8 @@ Prefer paraphrase with citations like:
 - `imports/source-vault/<path>`
 - `.cache/vendor/5etools/data/...`
 
-5etools moved from `imports/5etools/` to `.cache/vendor/5etools/` — it is a
-pinned, re-clonable vendor checkout, not user input. No existing vault note
-cited the old path, so there is no live discontinuity; if you ever meet one in
-older material, leave it alone (vault notes are user data) and cite the new path
-going forward. Prefer `$TTRPG_5ETOOLS_DIR` in commands.
+Prefer `$TTRPG_5ETOOLS_DIR` in commands. Update the pinned mirror only
+through `.agents/harness vendor`. Preserve historical citations in user notes.
 
 ## Handling uncertainty
 
@@ -407,13 +416,13 @@ going forward. Prefer `$TTRPG_5ETOOLS_DIR` in commands.
   generated images, or vault notes.
 - Don't change `.pi/settings.json` `defaultProvider` without instruction.
 - Don't hand-edit generated adapters: anything under `.claude/` except
-  `settings.local.json`, plus `.pi/prompts/`, `.pi/chains/`, `.pi/agents/`,
+  `settings.local.json`, plus `.pi/prompts/`, `.pi/workflows/`, `.pi/agents/`,
   `.mcp.json`, `.codex/config.toml`, and `CLAUDE.md`. Change `.agents/` and run `.agents/harness sync`.
 - Don't propose paid-cloud workflows when a local OSS path exists.
 - Don't hand-edit `vault/library/books/`; re-ingest instead. Same for
   `vault/transcripts/<session-id>/`; fix `_lexicon.yaml` and re-render instead.
 - Don't read raw transcription datasets or rendered transcript chunks directly;
-  go through `session-ingest` (`grep`, `record.json`) or `qmd -c transcripts`.
+  go through `.agents/bin/session-ingest grep` or `view`, or search with `.agents/bin/qmd search "term" -c transcripts`.
 - Don't leave durable notes isolated: add body wikilinks and useful
   connections.
 
@@ -429,16 +438,16 @@ are generated adapters.
 | This contract | `AGENTS.md` | `CLAUDE.md` → `@AGENTS.md` | `AGENTS.md` |
 | Slash prompts | `.pi/prompts/` | `.claude/commands/` | **none** — read `.agents/prompts/<name>.md` |
 | MCP | `.mcp.json` + `.pi/mcp.json` | `.mcp.json` + `enabledMcpjsonServers` | generated `.codex/config.toml` |
-| Bare `qmd …` works | yes | yes | **no** — shell functions do not cross |
-| Parallel subagents | chain runner | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
+| Search launcher | `.agents/bin/qmd` | `.agents/bin/qmd` | `.agents/bin/qmd` |
+| Parallel subagents | pi-subagents workflow | `.claude/workflows/*.js` | native collaboration when exposed; otherwise inline |
 
 Two rules follow from this and apply everywhere:
 
 1. **Call tools through `.agents/bin/<tool>`.** That entrypoint sources the
    environment contract itself, so it is correct with zero harness
-   configuration. A bare `qmd`/`marker_single` may happen to work under pi and
-   Claude, but it is outside the contract and will scatter multi-gigabyte model
-   caches into `~/.cache/`. Under Codex it simply fails.
+   configuration. Shell functions and startup hooks vary across interactive
+   and headless sessions. Bare commands can use unrelated installations and
+   fill the user's global cache.
 2. **Check actual capabilities.** Use the tools exposed in this session. A missing
    project chain runner does not imply missing native delegation; when neither
    is available, complete the workflow inline and describe material limitations.
@@ -450,7 +459,7 @@ Available when running under pi, absent elsewhere. None is load-bearing.
 - **`subagent(...)`** and the `.pi/agents/` definitions (`researcher`,
   `statblock-converter`). When calling it, omit `output` unless you want a real
   output file path — do **not** pass `output: false`; this runtime may stringify it.
-- **The chain runner** (`.pi/chains/*.json`) for parallel multi-stage work.
+- **Scripted workflows** via `subagent({workflow, args})` and generated `.pi/workflows/*.js`. Follow the specific skill for parameters.
 - **`mcp({...})`** as a runtime meta-tool: inspect server status, list discovered
   tools, and manage the MCP server mid-session. Without equivalent lifecycle
   controls, Claude and Codex need a session restart to relaunch a missing or

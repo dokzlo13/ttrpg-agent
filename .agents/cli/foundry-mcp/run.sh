@@ -4,31 +4,10 @@ set -euo pipefail
 CLI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$CLI_DIR/../../.." && pwd)"
 
-# Follow the project's existing simple KEY=value dotenv convention while
-# preserving explicit process-level overrides.
-declare -A INHERITED_FOUNDRY_ENV=()
-for key in \
-  FOUNDRY_MCP_HOST FOUNDRY_MCP_PORT \
-  FOUNDRY_MCP_USER FOUNDRY_MCP_USER_ID FOUNDRY_MCP_PASSWORD \
-  FOUNDRY_MCP_WORLD FOUNDRY_MCP_CONNECTION_ID \
-  FOUNDRY_MCP_ALLOW_SELF_SIGNED FOUNDRY_MCP_UPSTREAM_DIR FOUNDRY_CREDENTIALS; do
-  if [[ -v "$key" ]]; then INHERITED_FOUNDRY_ENV["$key"]="${!key}"; fi
-done
-# Only when NOT launched through .agents/bin/foundry-mcp. env.sh has already
-# parsed .env, and re-sourcing it here with `set -a` re-exported the user's
-# XDG_CACHE_HOME/npm_config_cache from .env and undid the cache isolation —
-# after which install.sh's `npm ci` wrote straight into ~/.npm.
-if [[ -z "${TTRPG_ROOT:-}" && -f "$PROJECT_ROOT/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$PROJECT_ROOT/.env"
-  set +a
+# Delegate dotenv parsing and path isolation to the canonical entrypoint.
+if [[ "${TTRPG_ROOT:-}" != "$PROJECT_ROOT" ]]; then
+  exec "$PROJECT_ROOT/.agents/bin/foundry-mcp" "$@"
 fi
-for key in "${!INHERITED_FOUNDRY_ENV[@]}"; do
-  printf -v "$key" '%s' "${INHERITED_FOUNDRY_ENV[$key]}"
-  export "$key"
-done
-unset INHERITED_FOUNDRY_ENV key
 
 # Defaults must match .agents/env.sh. The upstream clone is a pinned vendor
 # checkout under the cache root; the credential is durable agent state under
@@ -83,8 +62,7 @@ if [[ ! -f "$SERVER" ]]; then
   "$CLI_DIR/install.sh"
 fi
 
-# Resolve the configured Foundry username to its stable document ID and write
-# the exact credentials schema expected by the unmodified upstream server.
+# Validate the active world and prepare the native upstream credential file.
 node "$BOOTSTRAP"
 
 # Quoted: NODE_OPTIONS is re-split by node, so an unquoted path containing a

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tier 1 hermetic entrypoint: OpenAI image generation. METERED — only run on an
-# explicit user request. Use --dry-run to plan paths without spending credits.
+# Offline native-file placement or explicitly requested Images API generation.
+# --dry-run plans the output without making an API call or saving the pair.
 set -uo pipefail
 
 # Resolve this script through any symlinks BEFORE deriving the repo root.

@@ -3,13 +3,15 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { spec } from "./spec.mjs";
 
-export const DEFAULT_MODEL = "gpt-image-1";
+export const DEFAULT_MODEL = "gpt-image-2.6-sunburst";
 export const DEFAULT_SIZE = "1024x1024";
-export const DEFAULT_QUALITY = "auto";
+export const DEFAULT_QUALITY = "max";
 export const DEFAULT_OUTPUT_FORMAT = "png";
 export const DEFAULT_DEST = "vault/notes/images";
 export const VALID_OUTPUT_FORMATS = new Set(["png", "jpeg", "webp"]);
+const GPT_IMAGE_2_MODELS = new Set(["gpt-image-2", "gpt-image-2-2026-04-21"]);
 
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SAFE_YAML_RE = /^[A-Za-z0-9_./:-]+$/;
@@ -121,14 +123,33 @@ export function ensureUnderImagesDir(dest, projectRoot) {
   return resolved;
 }
 
-export function makeRequestConfig({ prompt, title, slug, model, size, quality, outputFormat, dest }) {
+// The vault itself can be a symlink to a Windows-accessible vault. Reject
+// redirects below that boundary before creating any output directories.
+async function checkOutputDirectories(projectRoot, dest) {
+  const vault = path.join(projectRoot, "vault");
+  let current = vault;
+  for (const part of path.relative(vault, dest).split(path.sep)) {
+    current = path.join(current, part);
+    try {
+      if (!(await fs.lstat(current)).isDirectory()) {
+        throw new ImageGenError("image output requires a directory path without symlinks");
+      }
+    } catch (error) {
+      if (error.code === "ENOENT") return;
+      throw error;
+    }
+  }
+}
+
+export function makeRequestConfig({ prompt, title, slug, model, size, quality, outputFormat, dest, nativeTool }) {
   const resolvedTitle = title || titleFromPrompt(prompt);
   const resolvedSlug = slugify(slug || resolvedTitle || prompt);
   return Object.freeze({
     prompt,
     title: resolvedTitle,
     slug: resolvedSlug,
-    provider: "openai",
+    provider: nativeTool ? "native" : "openai",
+    ...(nativeTool && { nativeTool }),
     model,
     size,
     quality,
@@ -195,6 +216,7 @@ export function buildAssetNote({ planned, responseMetadata, promptSource }) {
     asset_kind: "image",
     image_file: path.basename(planned.imagePath),
     provider: request.provider,
+    ...(request.nativeTool && { native_tool: request.nativeTool }),
     model: request.model,
     size: request.size,
     quality: request.quality,
@@ -214,13 +236,13 @@ export function buildAssetNote({ planned, responseMetadata, promptSource }) {
   const params = {
     provider: request.provider,
     prompt_source: promptSource,
-    api_request: {
+    [request.nativeTool ? "native_generation" : "api_request"]: {
       model: request.model,
       prompt: request.prompt,
       size: request.size,
       quality: request.quality,
       output_format: request.outputFormat,
-      n: 1,
+      ...(request.nativeTool ? { tool: request.nativeTool } : { n: 1 }),
     },
     output: {
       image_file: path.basename(planned.imagePath),
@@ -240,7 +262,7 @@ export function buildAssetNote({ planned, responseMetadata, promptSource }) {
     "## Prompt",
     "",
     "```text",
-    request.prompt.replace(/\s+$/g, ""),
+    request.prompt,
     "```",
     "",
     "## Generation Parameters",
@@ -258,7 +280,7 @@ export function buildAssetNote({ planned, responseMetadata, promptSource }) {
     "## Adoption Notes",
     "",
     "- Generated as a reusable visual asset.",
-    "- Not yet attached to a campaign entity. When adopted, link this note from the NPC, location, scene, handout, or session note and add a relevant wikilink under Connections.",
+    "- When adopted, link this note from the relevant campaign prep and add a wikilink under Connections.",
     "",
     "## Connections",
     "",
@@ -266,7 +288,9 @@ export function buildAssetNote({ planned, responseMetadata, promptSource }) {
     "",
     "## Sources",
     "",
-    "- Generated with OpenAI Images API via `.agents/cli/image-gen`.",
+    request.nativeTool
+      ? `- Generated with the native tool \`${request.nativeTool}\`.`
+      : "- Generated with OpenAI Images API via `.agents/cli/image-gen`.",
     "",
   ].join("\n");
 
@@ -275,7 +299,7 @@ export function buildAssetNote({ planned, responseMetadata, promptSource }) {
 
 export async function writeAssetNote({ planned, responseMetadata, promptSource }) {
   const text = buildAssetNote({ planned, responseMetadata, promptSource });
-  await fs.writeFile(planned.notePath, text, "utf8");
+  await fs.writeFile(planned.notePath, text, { flag: "wx" });
 }
 
 async function callOpenAIImagesAPI({ apiKey, model, prompt, size, quality, outputFormat }) {
@@ -327,7 +351,7 @@ export async function saveImageFromResponse(response, outputPath) {
   } else {
     throw new ImageGenError("OpenAI response contained neither b64_json nor url");
   }
-  await fs.writeFile(outputPath, bytes);
+  await fs.writeFile(outputPath, bytes, { flag: "wx" });
   const metadata = {
     created: response.created ?? null,
     revised_prompt: image.revised_prompt ?? null,
@@ -347,27 +371,96 @@ function pickFirstString(...values) {
   return undefined;
 }
 
+// Only inspect the returned file. Never infer a native model or rendering
+// setting from the API defaults or persist the harness's private source path.
+async function placeNativeImage(params, input, dest) {
+  const tool = params.nativeTool;
+  if (!params.nativeFile || typeof tool !== "string" || !/^[\w.:-]+$/.test(tool)) {
+    throw new ImageGenError("native placement requires --native-file and --native-tool (a tool name)");
+  }
+  if (!(await fs.stat(params.nativeFile)).isFile()) {
+    throw new ImageGenError("native output must be a regular file");
+  }
+  const bytes = await fs.readFile(params.nativeFile);
+  let outputFormat;
+  let size = params.size || "unknown";
+  // Catch incomplete downloads (signature without the actual image).
+  // A visual check is still required. This is not a full decoder.
+  if (bytes.length > 45 && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+      && bytes.readUInt32BE(8) === 13 && bytes.toString("ascii", 12, 16) === "IHDR"
+      && bytes.readUInt32BE(16) && bytes.readUInt32BE(20) && bytes.includes("IEND", 33)) {
+    outputFormat = "png";
+    size = `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`;
+  } else if (bytes.subarray(0, 3).toString("hex") === "ffd8ff" && bytes.includes(Buffer.from([0xff, 0xd9]), 3)) {
+    outputFormat = "jpeg";
+  } else if (bytes.length > 20 && bytes.toString("ascii", 0, 4) === "RIFF"
+      && bytes.toString("ascii", 8, 12) === "WEBP" && bytes.readUInt32LE(4) + 8 === bytes.length
+      && ["VP8 ", "VP8L", "VP8X"].includes(bytes.toString("ascii", 12, 16))) {
+    outputFormat = "webp";
+  } else {
+    throw new ImageGenError("native output must be a local PNG, JPEG or WebP image");
+  }
+  if (params.outputFormat && params.outputFormat !== outputFormat) {
+    throw new ImageGenError("native output format differs from the file. Placement does not transcode images.");
+  }
+  const config = makeRequestConfig({
+    ...input, nativeTool: tool, outputFormat, size,
+    model: params.model || "unknown", quality: params.quality || "unknown",
+  });
+  const planned = planAsset(config, dest);
+  if (params.dryRun !== true) {
+    await fs.mkdir(dest, { recursive: true });
+    await fs.writeFile(planned.imagePath, bytes, { flag: "wx" });
+    try {
+      await writeAssetNote({ planned, promptSource: "native" });
+    } catch (error) {
+      await fs.unlink(planned.imagePath);
+      throw error;
+    }
+  }
+  return { ...planned, dryRun: params.dryRun === true, response: {} };
+}
+
 export async function generateImage(rawParams) {
   const params = rawParams ?? {};
+  // Both entrypoints reach this function. Fail closed on misspelled native
+  // arguments or a string dryRun instead of taking the metered route.
+  for (const [key, value] of Object.entries(params)) {
+    if (!Object.hasOwn(spec.params, key)) throw new ImageGenError(`Unknown image argument: ${key}`);
+    const { type } = spec.params[key];
+    if (typeof value !== type) throw new ImageGenError(`${key} must be a ${type}`);
+  }
   const projectRoot = await findProjectRoot();
   const env = { ...process.env };
   await loadDotenvInto(env, path.join(projectRoot, ".env"));
 
-  const subject = typeof params.subject === "string" ? params.subject : "";
-  const prompt = subject.replace(/^[ \t]+/gm, "").trim();
-  if (!prompt) throw new ImageGenError("subject must not be empty");
+  const prompt = typeof params.subject === "string" ? params.subject : "";
+  if (!prompt.trim()) throw new ImageGenError("subject must not be empty");
 
   const destText = pickFirstString(params.dest, env.TTRPG_IMAGE_OUTPUT_DIR, DEFAULT_DEST);
   const resolvedDest = ensureUnderImagesDir(destText, projectRoot);
-  const config = makeRequestConfig({
+  await checkOutputDirectories(projectRoot, resolvedDest);
+  const input = {
     prompt,
     title: typeof params.title === "string" ? params.title : undefined,
     slug: typeof params.slug === "string" ? params.slug : undefined,
-    model: pickFirstString(params.model, env.TTRPG_IMAGE_MODEL, DEFAULT_MODEL),
-    size: pickFirstString(params.size, env.TTRPG_IMAGE_SIZE, DEFAULT_SIZE),
-    quality: pickFirstString(params.quality, env.TTRPG_IMAGE_QUALITY, DEFAULT_QUALITY),
-    outputFormat: pickFirstString(params.outputFormat, env.TTRPG_IMAGE_OUTPUT_FORMAT, DEFAULT_OUTPUT_FORMAT),
     dest: path.relative(projectRoot, resolvedDest) || ".",
+  };
+  if (params.nativeFile !== undefined || params.nativeTool !== undefined) {
+    return placeNativeImage(params, input, resolvedDest);
+  }
+  const model = pickFirstString(params.model, env.TTRPG_IMAGE_MODEL, DEFAULT_MODEL);
+  const legacy = GPT_IMAGE_2_MODELS.has(model);
+  const quality = pickFirstString(params.quality, env.TTRPG_IMAGE_QUALITY, legacy ? "high" : DEFAULT_QUALITY);
+  if (legacy && !["auto", "low", "medium", "high"].includes(quality)) {
+    throw new ImageGenError(`${model} requires quality auto, low, medium or high`);
+  }
+  const config = makeRequestConfig({
+    ...input,
+    model,
+    size: pickFirstString(params.size, env.TTRPG_IMAGE_SIZE, DEFAULT_SIZE),
+    quality,
+    outputFormat: pickFirstString(params.outputFormat, env.TTRPG_IMAGE_OUTPUT_FORMAT, DEFAULT_OUTPUT_FORMAT),
   });
   if (!VALID_OUTPUT_FORMATS.has(config.outputFormat)) {
     throw new ImageGenError("output format must be one of: png, jpeg, webp");
@@ -401,7 +494,14 @@ export async function generateImage(rawParams) {
     outputFormat: config.outputFormat,
   });
   const responseMetadata = await saveImageFromResponse(response, planned.imagePath);
-  await writeAssetNote({ planned, responseMetadata, promptSource: "tool" });
+  try {
+    await writeAssetNote({ planned, responseMetadata, promptSource: "tool" });
+  } catch (error) {
+    throw new ImageGenError(
+      `Paid image saved at ${planned.imagePath}. Failed to save ${planned.notePath}: ${error.message}. ` +
+      "Repair the note using the saved image. Do not regenerate.",
+    );
+  }
 
   return {
     dryRun: false,
@@ -412,4 +512,16 @@ export async function generateImage(rawParams) {
     request: planned.request,
     response: responseMetadata,
   };
+}
+
+export function formatImageResult(result) {
+  const prefix = result.dryRun ? "dry-run: " : "";
+  const { provider, nativeTool, model, size, quality, outputFormat } = result.request;
+  const route = provider === "native" ? `offline placement via ${nativeTool}` : "metered OpenAI Images API";
+  return [
+    `${prefix}route: ${route} (model=${model}, size=${size}, quality=${quality}, format=${outputFormat})`,
+    `${prefix}image: ${result.imagePath}`,
+    `${prefix}note:  ${result.notePath}`,
+    `${prefix}embed: ${result.markdownEmbed}`,
+  ].join("\n");
 }

@@ -61,12 +61,12 @@ export const spec = {
       default: "summary",
       describe: "Output mode: summary, json, or markdown.",
     },
-    limit: { type: "number", optional: true, default: 10, describe: "Max number of returned results. Default 10." },
+    limit: { type: "number", optional: true, default: 10, describe: "Max number of returned results (1–50)." },
     preferRuleset: {
       type: "string",
       optional: true,
       default: "either",
-      describe: "Ruleset preference: 2014, 2024, or either.",
+      describe: "Filter by 5etools source era (2014, 2024, or either).",
     },
   },
 };

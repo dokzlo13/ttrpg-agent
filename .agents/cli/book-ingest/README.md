@@ -7,10 +7,8 @@ Generated reference material lives separately from authored campaign notes in
 
 ## Quick usage
 
-Run everything through the hermetic entrypoint, from the repository root. It
-applies the environment contract and runs the CLI out of this tool's own venv —
-a bare `uv run` from the repo root fails (there is no root `pyproject.toml`),
-and from this directory the relative `imports/…` paths point at the wrong place.
+Run the launchers from the repository root. They apply the environment
+contract and use this tool's own locked virtual environment.
 
 ```bash
 .agents/harness bootstrap --apply     # first time only: creates this tool's venv
@@ -18,7 +16,7 @@ and from this directory the relative `imports/…` paths point at the wrong plac
 # Single book. Marker uses the pinned Python 3.12 project venv and CUDA when available.
 .agents/bin/book-ingest imports/books/PHB-2024.pdf
 
-# Fastest: no LLM/API calls.
+# Local conversion. Optional follow-on commands in the result are separate.
 .agents/bin/book-ingest imports/books/PHB-2024.pdf --llm no
 
 # Image captions only (needs OPENAI_API_KEY). Good default for searchable art/maps.
@@ -53,9 +51,17 @@ and from this directory the relative `imports/…` paths point at the wrong plac
 .agents/bin/book-ingest refresh-overview phb-2024
 ```
 
-This project is pinned to Python 3.12 (`.python-version`) because the current
-Marker/PyTorch CUDA stack is known-good there. On the user's WSL Ubuntu setup,
-`marker-pdf==1.10.2` resolves to `torch==2.11.0+cu130`, which sees the CUDA GPU.
+This project uses Python 3.12 and the packages pinned in `uv.lock`. Marker
+1.10.2 runs its models in the converter process and requires Surya OCR 0.17.x
+and OpenAI SDK 1.x. Migrating to [Marker 2](https://github.com/datalab-to/marker/blob/v2.2.1/README.md)
+would require a new GPU inference service and changes to the processor pipeline.
+PyMuPDF reads the source PDF's bookmarks.
+
+On WSL, both book launchers check for a Windows driver directory matching
+the active CUDA loader. They append that directory and the WSL library path
+to the child process's library search path so an older Linux PTX compiler
+doesn't crash CUDA initialization. Explicit library paths retain precedence.
+The default CUDA and Triton compiler caches live under `.cache/torch/`.
 
 ## CLI surface
 
@@ -100,10 +106,10 @@ called in-process through the SDK.
 2. Call Marker's Python SDK once (`PdfConverter`) with paginated Markdown
    output. The returned object provides Markdown, images, table of contents,
    page stats, and metadata in-process.
-3. Plan sections from `rendered.metadata["table_of_contents"]`; fall back to
-   structural Markdown headings (`plan_source: marker-markdown`) when Marker
-   does not produce a usable ToC, and finally to one whole-book section only
-   when neither source is usable.
+3. Use the first viable section plan, starting with PDF bookmarks
+   (`pdf-outline`), linked Markdown contents (`markdown-toc-links`), Marker
+   metadata (`marker-toc`), Markdown headings (`marker-markdown-headings`),
+   and ending with one section (`whole-book`).
 4. Slice paginated Markdown by heading character offsets when available, else by
    `{N}-----` page markers; rewrite image links to `images/<file>`. Empty
    planned sections are omitted rather than written as placeholder notes.
@@ -241,7 +247,7 @@ book-ingest: llm.mode=no[default] device=cuda[env] torch.cuda=true torch.gpu="NV
 Human stdout prints the same content. Agents should run returned `next_steps` in
 order. Metered follow-ons (`classify-system`, `summarize`, `tag`) are omitted
 when no `OPENAI_API_KEY` is configured; do not invent omitted steps. The final
-step is normally `qmd update && qmd embed`.
+step is normally `.agents/bin/qmd update && .agents/bin/qmd embed`.
 
 ## Follow-on subcommands
 
@@ -290,10 +296,16 @@ image-caption TPM rate-limit bursts.
 
 ## Quality gates
 
+Run from the repository root. The test suite uses synthetic inputs and
+mocked OpenAI transports. Use a disposable output directory and `--llm no`
+for a separate local PDF conversion check.
+
 ```bash
-cd .agents/cli/book-ingest
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
-uv run pytest
+source .agents/env.sh
+tool=.agents/cli/book-ingest
+uv sync --locked --project "$tool"
+"$tool/.venv/bin/ruff" check "$tool"
+"$tool/.venv/bin/ruff" format --check "$tool"
+"$tool/.venv/bin/mypy" --config-file "$tool/pyproject.toml" "$tool/src" "$tool/tests"
+"$tool/.venv/bin/pytest" "$tool/tests"
 ```

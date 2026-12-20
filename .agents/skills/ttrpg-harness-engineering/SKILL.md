@@ -2,208 +2,171 @@
 name: ttrpg-harness-engineering
 description: |
   Maintain the .agents toolchain and generated pi/Claude/Codex adapters. Use
-  for skill, prompt, tool, MCP, or adapter changes; discovery failures; or
+  for skill, prompt, tool, MCP, or adapter changes, discovery failures, and
   cache-isolation problems. Excludes live vault, import, and cache data.
 ---
 
-# ttrpg-harness-engineering
+# Harness engineering
 
-This project is a set of capabilities that three harnesses (pi, Claude Code,
-Codex) each discover differently. This skill is how that stays true over time
-instead of drifting back into one harness's dialect.
+Use `.agents/` for the shared toolchain. Treat the available tools, project
+manifest and generated output as evidence of how this checkout works.
 
-## Scope boundary — read this first
+## Boundaries
 
-**In scope:** `.agents/**`, `.pi/**`, `.claude/**`, `.codex/**`, `.mcp.json`, `AGENTS.md`,
-`CLAUDE.md`, `README.md`, `.env.example`, `.gitignore`, `pytest.ini`.
+Work on `.agents/`, hand-authored pi configuration and extensions, root
+documentation, `.env.example`, `.gitignore` and test configuration. Regenerate
+adapters through `.agents/harness sync`. Leave `.claude/settings.local.json`
+to its owner. Keep global installations and user-level harness configuration
+unchanged.
 
-**Out of scope:** `vault/`, `imports/`, `.qmd` (gone), and the *contents* of
-`.cache/`. Never run an ingest, an embed, or a cleanup to "see what happens".
-When a change genuinely needs live-data evidence, stop and hand off:
+Never print `.env`, the environment dump, Foundry credentials or API keys.
+Preserve existing uncommitted changes. Never commit user data. Commit or push
+repository changes only on explicit instruction.
 
-| Need | Hand off to |
+Leave `vault/`, `imports/`, `.agents/state/` and cache contents to the owning
+tools. Never weaken the cleanup protections for model stores, recordings or
+the two hand-maintained transcript YAML files. Do not run a real ingest,
+embedding pass or cleanup as a diagnostic. When live evidence is needed,
+switch to the relevant workflow before accessing that data.
+
+| Need | Workflow |
 |---|---|
-| index/collection behaviour | `ttrpg-system-qmd-maintenance` |
-| deleting anything at all | `ttrpg-system-data-cleanup` |
-| running a book ingest | `ttrpg-import-book-pdf` |
+| Vault, imports or qmd data | Start with `ttrpg-vault-navigation` |
+| Search index or collection behaviour | `ttrpg-system-qmd-maintenance` |
+| Books or recordings | `ttrpg-import-book-pdf` or `ttrpg-session-ingest` |
+| Live Foundry connection | `ttrpg-foundry-mcp` |
+| Destructive data cleanup | `ttrpg-system-data-cleanup` |
 
-Never print `.env` contents, `.agents/state/foundry-credentials.json`, or any
-credential. Never commit user data. Never weaken the protected-path or
-expensive-class lists in `ttrpg-system-data-cleanup` — those exist because the
-naive repair costs 5.5 GB of re-downloads.
+## Diagnose first
 
-## Architecture invariants
+Run project commands from the repository root. Start with `git status --short`.
+For discovery or environment problems run `.agents/harness doctor`. It checks
+prerequisites, environment presence, vendor pins and Codex MCP discovery.
+A first invocation can install the harness's own local dependency. Loading
+the environment contract can create the directory skeleton.
 
-Six layers, each with one owner:
+Use `.agents/harness verify` for toolchain changes. It checks generated output
+against canonical sources, shell compatibility and cleanup invariants.
+Inspect the individual checks and skips. A passing doctor or verify does
+not establish that every package, model, integration or CLI works.
 
-```
-L5  Governance      this skill
-L4  Lifecycle       .agents/harness <bootstrap|doctor|sync|verify|vendor>
-L3  Adapters        .claude/  .pi/  .codex/config.toml        <- GENERATED
-L2  Contracts       env contract · tool contract · model tiers
-L1  Canonical       .agents/{skills,prompts,chains,cli,bin,env.sh,manifest.toml}
-L0  Data            vault/ imports/ .cache/                   <- NEVER TOUCHED
-```
+| Symptom | Where to look |
+|---|---|
+| A skill is missing | Check the directory and frontmatter name, then the generated Claude symlink if relevant. Check conditional skills separately. |
+| A tool only works in pi | Check whether it is a pi registration. Document the portable launcher or an explicit fallback. |
+| A command cannot find qmd | Check `.agents/cli/qmd/install.sh` and the executable resolved by `.agents/env.sh`. |
+| A model cache appears outside the project | Check for a bypassed launcher, inherited cache overrides or an explicit host-cache opt-in. |
+| A generated file differs | Inspect both the working diff and the relevant generator before syncing. |
+| Foundry registration or connection fails | Follow the Foundry skill. Distinguish registration, process startup and an already-running client's connection. |
 
-1. **`.agents/` is canonical. Adapters are outputs.** Every generated file
-   carries a `GENERATED by .agents/harness sync — do not edit` header. If you
-   need different behaviour in Claude, change the generator or the canonical
-   source, never the emitted file. Exception: `.claude/settings.local.json` is
-   user-owned and is never generated or overwritten.
-2. **Correctness lives in Tier 1, never Tier 2.** `.agents/bin/<tool>` resolves
-   the repo root from `BASH_SOURCE`, exports `TTRPG_ROOT`, sources
-   `.agents/env.sh`, then execs. A tool invoked that way is correct with zero
-   harness configuration, from any cwd, under any harness or a bare shell.
-   Harness env injection (pi's `shellCommandPrefix`, Claude's `$CLAUDE_ENV_FILE`
-   hook, the Codex launcher) is **ergonomics only**. If a harness breaks it
-   tomorrow, only convenience regresses.
-   **No skill may depend on Tier 2.** Skills reference `.agents/bin/*`.
-3. **No bare tool names in skills.** Not `qmd`, not `marker_single`. A bare
-   invocation runs outside the env contract and writes gigabytes into
-   `~/.cache/` — that is exactly how `~/.cache/datalab` grew a 3.3 GB duplicate.
-4. **One spec per tool, two surfaces.** `.agents/cli/<tool>/spec.mjs` drives both
-   `cli.mjs` (argv) and `.pi/extensions/<tool>/index.ts` (typebox). Never
-   hand-mirror parameters; that is a guaranteed drift source.
-5. **Model tiers, not model IDs.** `openai-codex/gpt-5.6-sol` is pi routing
-   syntax and is meaningless — actively harmful — in a Claude command. Declare
-   tiers in `manifest.toml`; let each adapter map them.
-6. **No `set -e` in `env.sh` or `.agents/bin/*`.** Several probes exit non-zero
-   as normal control flow (a missing qmd collection is the state the code
-   repairs; `type -aP` exits 1 when a binary is absent). Under errexit those
-   abort the calling shell *silently*, on the fresh-clone path. Use
-   `set -uo pipefail`.
-7. **Caches are forced, not defaulted.** Every cache var in `env.sh` is
-   unconditional, not `${VAR:-…}`, so an inherited shell value cannot silently
-   break isolation. The one escape hatch is `TTRPG_ALLOW_HOST_CACHES=1`.
-8. **No global installs, no global config.** Everything the project needs is
-   project-local or is a declared Tier G prerequisite that bootstrap only
-   *checks*. Codex MCP registration lives in generated `.codex/config.toml` and
-   must remain absent from the user-level Codex config.
+## Contracts
 
-## What each harness can and cannot do
+### Configuration and generation
 
-The adapter behavior below was measured with pi 0.83, Claude Code 2.1.220, and
-Codex 0.146. Re-probe affected behavior when versions move; actual exposed tools
-take precedence over these historical observations.
+- `.agents/manifest.toml` declares tools, prerequisites, vendors, model tiers,
+  prompts, chains, harnesses and project MCP registration.
+- `.agents/harness-lib/sync.mjs` defines the generated outputs. Check its plan
+  instead of assuming every file under a harness directory is generated.
+  Hand-authored exceptions include `.pi/settings.json`, `.pi/mcp.json`
+  and `.pi/extensions/`. Preserve pi's provider unless a change is requested.
+- `.agents/harness sync` writes all adapters and can retire obsolete generated
+  files. Review changes first and inspect the resulting diff before delivery.
+- Use tier names in canonical prompt and agent declarations. Keep pi-specific
+  model identifiers out of Claude commands. The chain spec owns creative
+  personas and candidate schemas.
+
+### Environment and launchers
+
+Each `.agents/bin/<tool>` resolves the project root, exports `TTRPG_ROOT` and
+sources `.agents/env.sh`. This is the required path even for MCP processes,
+headless sessions and direct shell use. Avoid bare qmd, Marker and Python
+invocations. Never depend on a shell function crossing a process boundary.
+
+Keep these invariants when changing the environment.
+
+- Keep `set -e` out of `.agents/env.sh` and `.agents/bin/*`. A probe such as a
+  missing collection can legitimately return nonzero. Use `set -uo pipefail`
+  in Bash launchers and explicitly handle errors that matter.
+- Parse the project's simple dotenv format as data. Keep project-local cache
+  assignments after dotenv parsing. Honour `TTRPG_ALLOW_HOST_CACHES=1` only
+  for the intended cache variables. The recording dataset paths and the
+  Foundry credential location remain project-owned.
+- Keep shared shell logic valid in both Bash and zsh. Avoid Bash-only
+  lowercase expansion and `type -aP`. In zsh, local variables named `path`,
+  `fpath`, `cdpath`, `manpath` or `status` have special effects. In particular,
+  `local path` can replace `PATH` for an entire call tree.
+- Fish sources `.agents/env.fish`. This shim reads the private variable dump
+  from Bash and delegates qmd commands to the launchers. Add new exported
+  path variables to the dump list in `.agents/env.sh`. Never log that stream
+  or let `TTRPG_ENV_DUMP` leak into a tool's stdout.
+
+### Harness discovery
 
 | Capability | pi | Claude Code | Codex |
 |---|---|---|---|
-| `.agents/skills/` discovery | native | needs `.claude/skills/<n>` symlinks (followed) | native |
-| `AGENTS.md` | yes | **no** — needs `CLAUDE.md` → `@AGENTS.md` | yes |
-| Project slash prompts | `.pi/prompts/` | `.claude/commands/` | **none — user scope only** |
-| Project MCP config | `.mcp.json` + `.pi/mcp.json` | `.mcp.json` + `enabledMcpjsonServers`, needs `"type": "stdio"` | generated `.codex/config.toml` |
-| Project hooks | extensions | `.claude/settings.json` | **no project scope** (user-scope `~/.codex/hooks.json` exists) |
-| Env injection per command | `shellCommandPrefix` | `SessionStart` → `$CLAUDE_ENV_FILE` | parent-process inheritance only |
-| → shell *functions* propagate | yes | yes | **no** (fresh shell per command) |
-| Parallel multi-agent | chain runner | `.claude/workflows/*.js` | native collaboration if exposed; no project chain runner |
+| Project skills | Native `.agents/skills/` | Generated `.claude/skills/` symlinks | Native `.agents/skills/` |
+| Project instructions | `AGENTS.md` | `CLAUDE.md` imports `AGENTS.md` | `AGENTS.md` |
+| Prompt bodies | `.pi/prompts/` | `.claude/commands/` | Read `.agents/prompts/<name>.md` directly |
+| Project MCP | `.mcp.json` and `.pi/mcp.json` | `.mcp.json` and enabled servers in settings | Generated `.codex/config.toml` in a trusted project |
+| Convenience environment | `shellCommandPrefix` | `SessionStart` via `CLAUDE_ENV_FILE` | Parent environment via `.agents/bin/codex` |
+| Creative brainstorm | pi-subagents script in `.pi/workflows/` | `.claude/workflows/` | Native collaboration if exposed, otherwise inline |
 
-Consequences worth remembering:
+Recheck discovery and startup when harness versions change. The project
+does not install a user-level Codex MCP registration. MCP processes use the
+same launcher regardless of which shell hooks ran in the agent's tool shell.
 
-- **MCP never sees env injection on any harness.** Servers are spawned by the
-  harness itself, not its Bash tool. MCP is Tier-1-only by construction.
-- **Codex gets no shell functions.** A bare `qmd` cannot work there. This is not
-  a bug to fix; it is why hermetic entrypoints exist.
-- **pi 0.83 drops `shellCommandPrefix` in `-p` (headless) mode** — measured, not
-  inferred: even `export PROBE=1` never reaches the bash tool. Headless pi
-  therefore has no Tier 2 at all.
-- **`env.sh` is sourced by whatever shell the harness's Bash tool uses**, which
-  is the user's login shell — frequently **zsh**, not bash. Two traps, both hit
-  in practice:
-  - `${var,,}`, `type -aP` and friends are bash-only. Use `tr`, and walk `PATH`
-    by hand (`for dir in $PATH` does not split under zsh).
-  - **Never `local path`, `fpath`, `cdpath`, `manpath` or `status` in a
-    function.** In zsh the lowercase `path` is tied to `PATH`, so a
-    `local path=…` silently replaces `PATH` with one directory for the whole
-    dynamic extent of the call — every nested command then fails with
-    "command not found".
+## Make the change
 
-- **fish cannot source `env.sh` at all** — it is not POSIX. It gets
-  `.agents/env.fish`, which holds no logic: it transcribes
-  `TTRPG_ENV_DUMP=1 bash .agents/env.sh` (a `KEY=VALUE` dump mode built for
-  exactly this) and defines `qmd`/`qmd-cpu` as fish functions delegating to
-  `.agents/bin/*`. **If you add a variable to `env.sh`, add it to the dump
-  list** or fish silently misses it. Never port logic into `env.fish`.
+- **Skill.** Add `.agents/skills/<name>/SKILL.md` with the matching frontmatter
+  name. Update the routing in `AGENTS.md` where relevant.
+- **Prompt.** Add a body without frontmatter under `.agents/prompts/` and a
+  `[[prompt]]` block in the manifest. Choose the appropriate tier, effort
+  and skill preload. Both pi and Claude receive the body inline. The generator
+  converts pi's `$@` to Claude's `$ARGUMENTS` and adds a skill preamble where
+  needed. Reference supporting files using repo-root-relative paths.
+- **Tool.** Add a self-contained `.agents/cli/<name>/` package, its lockfile
+  for external dependencies, a launcher and a `[[tool]]` entry. For a tool
+  shared with pi, use `spec.mjs` from both the CLI argument parser and the pi
+  extension. Keep one environment per tool.
+- **Dependency.** Use Node.js 24+ with npm or uv for the corresponding
+  tool. Load `.agents/env.sh` first so caches stay local. Update and review
+  the package manifest and lock together. Use `npm ci` or
+  `uv sync --locked --project <dir>` to verify reproducibility. Use the
+  dedicated qmd installer for its native runtime. Keep the two Craig
+  dependencies on the same upstream revision and run the SDK contract test.
+- **Vendor.** Use an explicit `[[vendor]]` pin. Check
+  `.agents/harness vendor status`. Use `.agents/harness vendor update <name> <ref>`
+  for an authorized pin change and `.agents/harness vendor sync <name>` to
+  materialize the pin. Preserve local changes in the checkout. Keep the manifest as the single pin source. Use upstream functionality
+  and remove redundant adapter behavior when updating. Verify any remaining
+  compatibility code against a demonstrated gap.
 
-  Test env.sh changes under **all three** shells — `verify` does this too:
-  ```bash
-  bash -c 'source ./.agents/env.sh;   qmd status | head -3'
-  zsh  -c 'source ./.agents/env.sh;   qmd status | head -3'
-  fish -c 'source ./.agents/env.fish; qmd status | head -3'
-  ```
+Leave explicitly deferred runtimes and model downloads out of bootstrap.
+Document whether each requires an install command or loads on first use.
 
-## Diagnose before changing
+## Verify and report
 
-Inspect existing changes first. Use doctor for environment/discovery failures
-and verify for adapter/toolchain changes; a wording-only edit needs its relevant
-skill validation and generated-adapter check, not an unrelated dependency audit.
-
-```bash
-git status --short                 # is anything already dirty?
-.agents/harness doctor             # Tier G probes + adapter drift + vendor pins
-.agents/harness verify             # structural asserts + regenerate-and-diff
-```
-
-Then, depending on the symptom:
-
-| Symptom | Check |
-|---|---|
-| a harness doesn't see a skill | `.claude/skills/<n>` symlink resolves into `.agents/skills/`; `SKILL.md` `name:` matches its directory |
-| a bare `qmd` fails | expected under Codex. Under pi/Claude, check Tier 2 wiring; either way `.agents/bin/qmd` must work |
-| tool works in pi, not elsewhere | it is probably reaching a pi-only tool name; skills must offer the `.agents/bin/*` form too |
-| caches growing in `$HOME` | something ran outside the env contract — find the bare invocation |
-| adapter diff after `sync` | someone hand-edited a generated file |
-
-## Checks that are safe without touching user data
+Run `.agents/harness sync` after canonical changes and
+`.agents/harness verify` afterwards. Review `git diff --check`,
+`git status --short` and the staged or unstaged diff. Include only relevant
+runtime tests. For example, from a checkout with the tool environments
+installed, select the appropriate commands below.
 
 ```bash
-# every entrypoint is executable and has no `set -e`
-ls -l .agents/bin/ && ! grep -l 'set -e[^u]' .agents/bin/*
-
-# the errexit regression guard: env.sh must survive strict mode with qmd absent
-env PATH=/usr/bin:/bin bash -c 'set -euo pipefail; source .agents/env.sh; echo OK'
-
-# root resolution is not cwd-dependent
-(cd /tmp && "$PWD_OF_REPO/.agents/bin/qmd" status | head -3)
-
-# isolation: nothing may be written outside the project
-STAMP=$(date -Iseconds)   # ... run something ...
-find ~/.cache/huggingface ~/.cache/datalab ~/.cache/uv ~/.cache/torch ~/.npm \
-     -newermt "$STAMP" 2>/dev/null | head          # must be EMPTY
-
-# tests
-source .agents/env.sh
-uv run --project .agents/cli/book-ingest pytest
-uv run --project .agents/cli/vault-sync   pytest .agents/cli/vault-sync/tests
+node --test .agents/harness-lib/*.test.mjs .agents/tests/*.test.mjs
+node --test .agents/cli/foundry-mcp/*.test.cjs
 node --test .agents/cli/vault-frontmatter/*.test.js .agents/cli/image-gen/*.test.js
+.agents/cli/book-ingest/.venv/bin/pytest .agents/cli/book-ingest/tests
+.agents/cli/session-ingest/.venv/bin/pytest .agents/cli/session-ingest/tests
+.agents/cli/vault-sync/.venv/bin/pytest .agents/cli/vault-sync/tests
 ```
 
-`.agents/cli/foundry-mcp/smoke-test.sh` is **not** read-only — it can trigger a
-clone plus `npm ci` and authenticates to a live Foundry world. Run it only with
-a world already up, and only when asked.
+For 5etools validation follow `ttrpg-rules-5etools-query` and run
+`node --test .agents/cli/query-5etools/*.test.mjs` with the pinned mirror.
+Use `ttrpg-foundry-mcp` for authorized live checks. A smoke test can build
+the vendor, update local credentials and sign in to a world. Disconnect
+the test client afterwards.
 
-## Adding things
-
-- **A skill** — create `.agents/skills/<name>/SKILL.md` with `name:` matching the
-  directory, then `.agents/harness sync` to emit the Claude symlink.
-- **A prompt** — canonical body in `.agents/prompts/<name>.md`, no frontmatter;
-  declare tier/effort/`skill` preload in `manifest.toml`; `sync` emits pi's
-  concatenated version and Claude's `@`-import stub. Codex has no project
-  prompts — document the fallback in the README instead of pretending otherwise.
-- **A tool** — a directory under `.agents/cli/<tool>/` with its own
-  `pyproject.toml` or `package.json` and its own isolated environment, a
-  `spec.mjs` if it is agent-facing, an entry in `manifest.toml` declaring its
-  `runtime`, and a `.agents/bin/<tool>` entrypoint. Never share an environment
-  between tools.
-- **A vendored dependency** — a `[[vendor]]` block in `manifest.toml` with an
-  explicit `ref`. Fetched on first use (Tier L), never at clone time.
-
-## Anti-patterns
-
-- Hand-editing anything under `.claude/`, `.codex/config.toml`, or the generated parts of `.pi/`.
-- Adding a pi model ID to a Claude command.
-- "Just this once" using a bare `qmd`/`marker_single` in a skill.
-- Making a skill depend on a harness feature only one harness has, without
-  giving the others a stated path.
-- Adding `.cache/` as a cleanup root to make an index reset work.
-- Pre-fetching Tier L artifacts during bootstrap. A fresh clone must be usable
-  without a multi-gigabyte download.
+During large updates, track disk use and clean up your own finished scratch
+work. Report the versions checked, remaining holds or skipped tests, and
+any live behaviour that still needs verification.

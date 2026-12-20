@@ -23,18 +23,18 @@ non-overlapping collections:
 | `archive` | `imports/source-vault/` optional legacy notes, excluded from default queries |
 | `transcripts` | `vault/transcripts/` rendered table speech, excluded from default queries |
 
-The locked runtime lives in `.agents/cli/qmd/`; install it with
+The locked runtime lives in `.agents/cli/qmd/`. Install it with
 `.agents/cli/qmd/install.sh`. The launcher prefers it over a global fallback.
 Before a runtime upgrade, take a consistent SQLite backup and copy the collection
-configuration: opening the index with a new qmd can migrate its schema.
+configuration. Opening the index with a new qmd can migrate its schema. Use the
+isolated test below to check the runtime without opening the real index.
 
-There is no generated qmd vault mirror. Everything lives under the single
-project-local cache root, and the distinction that matters is **sub-path, not
-directory**:
+QMD indexes the source folders directly. Its rebuildable index and reusable
+models have separate paths under the project cache root.
 
 | Path | What it is | Rebuildable? |
 |---|---|---|
-| `.cache/xdg/qmd/index.sqlite*` | the search index | ✅ yes — `qmd update` / `qmd embed` |
+| `.cache/xdg/qmd/index.sqlite*` | the search index | ✅ yes — `.agents/bin/qmd update` / `.agents/bin/qmd embed` |
 | `.cache/index/index.yml` | collection config | ✅ yes — `env.sh` re-registers collections |
 | `.cache/xdg/qmd/models/` | qmd GGUFs, ~2.2 GB | ❌ **re-download only** |
 | `.cache/xdg/datalab/` | surya/Marker models, ~3.3 GB | ❌ **re-download only** |
@@ -45,7 +45,6 @@ directory**:
 > `.cache/xdg/qmd/`. Never delete that directory or sweep its contents — always
 > name `index.sqlite*` explicitly.
 
-There is no longer a `.qmd/` directory at the repo root, and no cache symlinks:
 `XDG_CACHE_HOME` points at `.cache/xdg` directly.
 
 ## Normal refresh
@@ -83,7 +82,6 @@ After structural changes or suspected duplication:
 .agents/bin/qmd collection show transcripts
 .agents/bin/qmd ls notes | head
 .agents/bin/qmd ls books | head
-.agents/bin/qmd ls archive | head
 ```
 
 Expected:
@@ -95,6 +93,17 @@ Expected:
 - `.agents/bin/qmd ls notes` should not show `vault/library/books/...` files.
 - `.agents/bin/qmd ls books` should show ingested book chunks when books have been ingested.
 
+For a missing or misdirected collection, check the configured paths with
+`.agents/bin/qmd collection show`. Reapply the project's collection definitions
+and exclusions with `TTRPG_QMD_FORCE_CONFIG=1 .agents/bin/qmd collection list`,
+then run a normal refresh and check the paths again. This can replace a
+misdirected collection registration. Use the project's configured index and
+avoid creating a second one with `.agents/bin/qmd init`.
+
+Use `.agents/bin/qmd-cpu doctor` for diagnostics when GPU initialization fails.
+The doctor may report expected project overrides such as `QMD_CONFIG_DIR` and
+`XDG_CACHE_HOME`. Check the reported paths before acting on its recommendations.
+
 For a requested embedding rebuild, `.agents/bin/qmd embed -f` rebuilds vectors
 without changing source documents or deleting model files. Verify completion,
 `.agents/bin/qmd doctor`, and a scoped semantic query; exit status alone is not a
@@ -103,13 +112,12 @@ times, so unchanged files can display an old date after a successful refresh.
 
 ## Full rebuild
 
-Use only when normal `.agents/bin/qmd update` leaves stale/deleted docs, collection paths are wrong, qmd errors,
-or after major folder migrations:
+If an update and collection repair still leave stale or duplicate documents,
+use `ttrpg-system-data-cleanup` for the `search-index` scope. Follow its dry-run
+and confirmation steps before any deletion. Once that workflow finishes,
+refresh the index separately.
 
 ```bash
-# Named files only — models/ is a sibling in this directory.
-rm -f .cache/xdg/qmd/index.sqlite .cache/xdg/qmd/index.sqlite-shm .cache/xdg/qmd/index.sqlite-wal
-source ./.agents/env.sh
 .agents/bin/qmd update
 .agents/bin/qmd embed
 .agents/bin/qmd status
@@ -135,27 +143,25 @@ For qmd specifically:
 - Never delete `.agents/`, `.pi/`, or `.claude/` as qmd maintenance; qmd maintenance is limited to
   rebuildable qmd index/config state.
 
-## Smoke test pattern
+## Isolated smoke test
 
-To verify indexing and cleanup behavior without leaving content behind:
+With the locked runtime installed, test the real launcher against synthetic
+documents in a temporary project.
 
 ```bash
-printf '# QMD Smoke\n\nTemporary Dunemark smoke note.\n' > vault/notes/_qmd-smoke.md
-.agents/bin/qmd update
-.agents/bin/qmd search "Dunemark smoke" -c notes -n 3
-rm vault/notes/_qmd-smoke.md
-.agents/bin/qmd update
-.agents/bin/qmd search "Dunemark smoke" -c notes -n 3
+node --test .agents/tests/qmd-runtime.test.mjs
 ```
 
-The first search should find the note; the final search should not.
+Confirm the isolated index test ran. It skips if the runtime is missing.
+It checks search before and after removing a synthetic note, archive/transcript
+exclusions and retrieval by exact path and docid. No live notes are modified.
 
 ## Common fixes
 
 - **`Collection not found: books,notes`**: collection names were comma-joined. Use repeated flags:
   `.agents/bin/qmd query "term" -c books -c notes`.
-- **Book chunks appear in `notes` results**: verify `.agents/bin/qmd collection show notes` points at `vault/notes`,
-  not `vault`, then do a full rebuild.
+- **Book chunks appear in `notes` results**: verify `.agents/bin/qmd collection show notes` points at `vault/notes`
+  and repair the registration before considering a rebuild.
 - **Archive results appear unexpectedly**: run `.agents/bin/qmd collection exclude archive` and search archive only with `-c archive`.
 - **No new notes appear**: run `.agents/bin/qmd update`; verify `.agents/bin/qmd collection show notes` points at `vault/notes`.
 - **Semantic results are poor after ingest**: run `.agents/bin/qmd embed` after `.agents/bin/qmd update`.

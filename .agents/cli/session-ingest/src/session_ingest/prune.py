@@ -8,27 +8,23 @@ Contract (DESIGN §1, §4; CONTRACT rule 2):
 * Prunable roles are ``pcm``, ``stt_cache`` and ``audio_extracted``
   (``source/extracted``). The source **archive** is never prunable: Craig expires
   recordings, so it is the one irreplaceable artifact in the tree.
-* Refuse **deletion** when the session chronicle has not been written — pruning
-  before the record is approved throws away the ability to re-transcribe.
+* By default, require a matching chronicle before deleting decoded audio.
+  Re-transcription after pruning requires decoding the archive again.
 * ``--dry-run`` reports the inventory and the bytes that would be freed, and is
   allowed without a chronicle: it deletes nothing, and "how much would this
   reclaim?" is exactly the question asked before the chronicle exists. The
   answer carries a warning saying the real prune is still refused.
-* Say the WSL thing in the output: the VHDX does not shrink on delete, so freed
-  space does not return to Windows without a manual compaction.
+* Distinguish Linux filesystem space from space reclaimed on the Windows host.
 
 Two boundaries this verb draws that the SDK does not.
 
-**``stt_cache`` is not pruned by default.** The per-track STT cache is what makes
-a re-render or a merge-gap experiment free; ``pcm`` and ``audio_extracted``
-regenerate from the archive in seconds of ffmpeg, the STT cache costs another GPU
-pass. It is reported in the inventory as available and left alone, because this
-CLI has no flag to ask for it and inventing one silently is worse than saying so.
+**Keep ``stt_cache``.** A transcription with matching fingerprints can reuse
+the per-track results. Regenerating them costs another GPU pass. Inventory
+reports them as available and the CLI leaves them alone.
 
-**Scratch datasets are refused outright.** An A/B work dir under
-``.cache/sessions/scratch/`` is plain-deletable — ``rm -rf`` on the directory is
-the correct and complete answer there, and running a manifest-rewriting prune
-against a disposable tree only makes it look precious.
+**Scratch datasets are refused outright.** Promoting a run changes the active
+reference without moving any files. A scratch directory can therefore hold
+the session's active dataset.
 """
 
 from __future__ import annotations
@@ -44,7 +40,7 @@ from .adopt import resolve_active_dataset
 from .config import SessionConfig
 from .errors import SessionIngestError
 from .nextsteps import CLI, next_steps_for, step
-from .paths import Roots
+from .paths import WSL_NOTE, Roots
 
 #: Roles this verb prunes unless told otherwise. The SDK's manifest is the authority
 #: on what is *allowed*; this is the subset that is cheap to regenerate.
@@ -53,11 +49,6 @@ DEFAULT_ROLES = ("pcm", "audio_extracted")
 DEFERRED_ROLES = ("stt_cache",)
 #: Kept here as documentation; the SDK's ``prunable`` flag is what actually decides.
 PRUNABLE_ROLES = ("pcm", "stt_cache", "audio_extracted")
-
-WSL_NOTE = (
-    "WSL VHDX does not shrink when files are deleted: the space is free inside WSL but "
-    "does not return to Windows without a manual compaction."
-)
 
 
 def human_bytes(value: int) -> str:
@@ -125,9 +116,9 @@ def run(
 
     if is_under(dataset_dir, roots.scratch):
         raise SessionIngestError(
-            f"{dataset_dir} is a scratch A/B work dir, not the session's dataset. Scratch dirs "
-            f"are disposable in full — delete the directory instead of pruning roles out of it, "
-            f"and adopt --promote the run you want to keep first.",
+            f"Session {session_id} uses {dataset_dir} as its active dataset. "
+            "Prune does not support scratch paths. Keep this directory intact. "
+            "Promoting a run leaves its files in place.",
             code="scratch_dataset",
             detail={"dataset_path": str(dataset_dir), "scratch_root": str(roots.scratch)},
         )
@@ -141,8 +132,8 @@ def run(
         if not force and not dry_run:
             raise SessionIngestError(
                 f"no session chronicle mentions {session_id} under vault/notes/sessions/. "
-                f"Pruning throws away the decoded audio a re-transcription would need, so it is "
-                f"refused until the record is written and approved. Pass --force to override.",
+                f"Pruning removes decoded audio. Write and approve the chronicle before "
+                f"deletion. Use --dry-run to inspect the inventory.",
                 code="chronicle_missing",
                 detail={"session": session_id},
                 next_steps=[
@@ -153,7 +144,7 @@ def run(
                     ),
                     step(
                         "prune_forced",
-                        "Prune anyway, accepting that a re-transcription would have to re-decode.",
+                        "Override the chronicle gate only after inventory and explicit approval.",
                         command=f"{CLI} prune --session {session_id} --force",
                         required=False,
                     ),

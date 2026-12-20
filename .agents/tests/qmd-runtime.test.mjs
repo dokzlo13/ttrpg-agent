@@ -7,7 +7,10 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const runtime = path.join(root, ".agents/cli/qmd/node_modules");
+const qmdDir = path.join(root, ".agents/cli/qmd");
+const runtime = path.join(qmdDir, "node_modules");
+const pinnedVersion = JSON.parse(fs.readFileSync(path.join(qmdDir, "package.json"), "utf8"))
+  .dependencies["@tobilu/qmd"];
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ttrpg qmd test "));
@@ -24,7 +27,7 @@ function run(dir, executable, args, overrides = {}) {
     cwd: dir,
     encoding: "utf8",
     timeout: 60_000,
-    env: { ...process.env, TTRPG_ROOT: dir, TTRPG_ALLOW_HOST_CACHES: "0", ...overrides },
+    env: { PATH: process.env.PATH, HOME: dir, TTRPG_ROOT: dir, TTRPG_ALLOW_HOST_CACHES: "0", ...overrides },
   });
 }
 
@@ -70,6 +73,19 @@ test("external fallback skips wrapper symlinks and emits its install hint", (t) 
   assert.match(result.stderr, /install\.sh/);
 });
 
+test("the launcher isolates a host INDEX_PATH unless host caches are explicitly requested", (t) => {
+  const dir = fixture(t);
+  const bin = path.join(dir, ".agents/cli/qmd/node_modules/.bin");
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, "qmd"), '#!/bin/sh\nprintf "%s\\n" "$INDEX_PATH"\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(dir, ".cache/index"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".cache/index/index.yml"), "collections: {}\n");
+  const env = { INDEX_PATH: path.join(dir, "host.sqlite") };
+  const args = [".agents/bin/qmd", "--version"];
+  assert.equal(success(run(dir, "bash", args, env)).trim(), "");
+  assert.equal(success(run(dir, "bash", args, { ...env, TTRPG_ALLOW_HOST_CACHES: "1" })).trim(), env.INDEX_PATH);
+});
+
 test("project runtime wins over PATH and works under bash, zsh and fish", {
   skip: !fs.existsSync(path.join(runtime, ".bin/qmd")),
 }, (t) => {
@@ -83,7 +99,7 @@ test("project runtime wins over PATH and works under bash, zsh and fish", {
       : 'source .agents/env.sh; printf "%s\\n" "$TTRPG_QMD_BIN"; qmd --version';
     const output = success(run(dir, shell, ["-c", script]));
     assert.match(output, /\.agents\/cli\/qmd\/node_modules\/\.bin\/qmd/);
-    assert.match(output, /qmd 2\.8\.3/);
+    assert.equal(output.trim().split("\n").at(-1).split(" ")[1], pinnedVersion);
   }
 });
 
@@ -93,8 +109,8 @@ test("isolated index retains exact paths and excludes archive/transcripts by def
   const dir = fixture(t);
   localRuntime(dir);
   const files = {
-    "vault/notes/Letter_a.md": "# Letter A\n\nSilverbeacon underscore\n",
-    "vault/notes/Letter-a.md": "# Letter B\n\nSilverbeacon hyphen\n",
+    "vault/notes/Letter_a.md": "---\nqmd:\n  metadata:\n    status: canon\n---\n# Letter A\n\nSilverbeacon underscore\n",
+    "vault/notes/Letter-a.md": "---\nstatus: canon\n---\n# Letter B\n\nSilverbeacon hyphen\n",
     "vault/notes/Карта & 20%.md": "# Карта\n\nSilverbeacon unicode path\n",
     "vault/library/books/book/01-chapter.md": "# Chapter\n\nSilverbeacon book\n",
     "imports/source-vault/legacy.md": "# Legacy\n\nSilverbeacon archive\n",
@@ -112,6 +128,10 @@ test("isolated index retains exact paths and excludes archive/transcripts by def
   assert(results.every((r) => /^qmd:\/\/(notes|books)\//.test(r.file)));
   const speech = JSON.parse(qmd("search", "Silverbeacon", "-c", "transcripts", "--json"));
   assert.equal(speech.length, 1);
+  assert.match(qmd("get", speech[0].docid), /Silverbeacon speech/);
+  const filtered = JSON.parse(qmd("search", "Silverbeacon", "-c", "notes", "--json",
+    "--filter", JSON.stringify({ field: "status", operator: "eq", value: "canon" })));
+  assert.deepEqual(filtered.map((r) => r.file), ["qmd://notes/Letter_a.md"]);
   assert.match(qmd("get", "qmd://notes/Карта & 20%.md"), /unicode path/);
   assert.match(qmd("get", "qmd://notes/Letter_a.md"), /underscore/);
   assert.match(qmd("get", "qmd://notes/Letter-a.md"), /hyphen/);
@@ -122,4 +142,8 @@ test("isolated index retains exact paths and excludes archive/transcripts by def
   for (const [rel, content] of Object.entries(files)) {
     assert.equal(fs.readFileSync(path.join(dir, rel), "utf8"), content);
   }
+  fs.unlinkSync(path.join(dir, "vault/notes/Letter_a.md"));
+  qmd("update");
+  const remaining = JSON.parse(qmd("search", "Silverbeacon", "-c", "notes", "--json"));
+  assert.deepEqual(remaining.map((r) => r.file).sort(), ["qmd://notes/Letter-a.md", "qmd://notes/Карта & 20%.md"]);
 });

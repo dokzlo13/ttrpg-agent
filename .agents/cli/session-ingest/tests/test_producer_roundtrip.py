@@ -63,6 +63,12 @@ def test_producer_to_transcript_roundtrip(workspace: Workspace, source: str) -> 
     assert adopted["status"] == "ok"
     assert adopted["dataset_digest"] == digest
     assert adopted["duration_s"] == dataset.meta.recording.duration_s
+    skipped = [track for track in dataset.meta.tracks if track.skipped]
+    ignored = dataset.meta.provenance.ignored_tracks or []
+    assert [
+        (row["track"], row["skip_category"], row["deliberately_ignored"])
+        for row in adopted["skipped_tracks"]
+    ] == [(track.track, track.skip_category, track.track in ignored) for track in skipped]
     assert [step["id"] for step in adopted["next_steps"]] == ["qa"]
 
     qa = invoke("qa", "--session", session)

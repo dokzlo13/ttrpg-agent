@@ -156,7 +156,7 @@ function getYaml() {
     return YAML;
   } catch (error) {
     throw new Error(
-      "vault_frontmatter requires the local 'yaml' npm dependency. Run: npm install --prefix .agents/cli/vault-frontmatter",
+      "vault_frontmatter requires the local 'yaml' npm dependency. Run .agents/harness bootstrap --apply",
       { cause: error },
     );
   }

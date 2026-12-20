@@ -29,43 +29,41 @@ from there. A bare `marker_single` — even if one happens to be on your `PATH`
 from an old global install — runs outside the contract and re-downloads ~3.3 GB
 of surya models into `~/.cache/datalab`.
 
+Write one-off outputs outside the read-only `imports/books/` tree. Use a
+fresh scratch directory under the repository's ignored `.trash/` folder.
+
 ```bash
-# Single file → markdown next to it
-.agents/bin/marker-single imports/books/handout.pdf imports/books/_marker_out
+mkdir -p .trash
+out=$(mktemp -d .trash/marker.XXXXXXXX)
+.agents/bin/marker-single imports/books/handout.pdf --output_dir "$out"
 
 # With page range, preserving original images
-.agents/bin/marker-single imports/books/handout.pdf imports/books/_marker_out \
+.agents/bin/marker-single imports/books/handout.pdf --output_dir "$out" \
   --page_range 12-18 \
   --extract_images true
 
 # Force CUDA if marker auto-detection is not enough
 TORCH_DEVICE=cuda .agents/bin/marker-single imports/books/handout.pdf \
-  --output_dir imports/books/_marker_out \
+  --output_dir "$out" \
   --output_format markdown \
   --layout_batch_size 8 \
   --detection_batch_size 8 \
   --recognition_batch_size 128
-
-# Marker-maintainer-recommended pattern for image descriptions only:
-# enable LLM, but override processors to just the image caption processor.
-# book-ingest wraps this as: book-ingest --llm images-only <pdf>
-.agents/bin/marker-single imports/books/handout.pdf \
-  --output_dir imports/books/_marker_out \
-  --output_format markdown \
-  --use_llm \
-  --llm_service marker.services.openai.OpenAIService \
-  --processors "marker.processors.llm.llm_image_description.LLMImageDescriptionProcessor"
 ```
 
-Output lands in `imports/books/_marker_out/handout/`. **Do not commit this folder** —
-it's intermediate. The proper destination for ingested content is
-`vault/library/books/<slug>/`, which `book-ingest` handles correctly.
+Raw output lands in `$out/handout/`. Keep scratch outputs out of Git.
+For books with image captions, switch to `ttrpg-import-book-pdf` and use
+`.agents/bin/book-ingest --llm images-only <pdf>` with a configured API key.
+That mode is metered and handles credentials in memory.
 
 ## GPU note
 
-Marker's PyTorch install auto-selects CUDA when `torch.cuda.is_available()` is true.
-For direct marker calls, force CUDA with `TORCH_DEVICE=cuda`. For normal book ingestion,
-prefer `book-ingest --device cuda` so provenance captures the setting. `.agents/env.sh` routes every Marker/qmd/HuggingFace/torch/uv/npm cache into project-local `.cache/`, unconditionally — so always invoke Marker through `.agents/bin/marker-single`, never a bare `marker_single`, or the ~3.3 GB of surya models get re-downloaded into `~/.cache/datalab` outside the project. Preserve the model stores across index wipeouts.
+Marker auto-selects CUDA when available. For direct calls, request CUDA with
+`TORCH_DEVICE=cuda`. For normal book ingestion, use
+`.agents/bin/book-ingest --device cuda` so provenance captures the setting.
+Both launchers use the lockfile, set project-local caches by default, and
+select matching WSL CUDA libraries when present. Preserve the model stores
+across index rebuilds.
 
 ## Limitations to flag
 

@@ -1,6 +1,6 @@
 ---
 name: illustrate
-description: "Generate one TTRPG visual asset with OpenAI image generation."
+description: "Illustrate an explicit request using native generation when available and save the image with its asset note."
 argument-hint: "[subject to illustrate]"
 thinking: medium
 model: openai-codex/gpt-5.6-sol
@@ -10,22 +10,24 @@ skill: ttrpg-create-image-gen
 
 # /illustrate
 
-Generate one image only when the user's request is explicit. Follow
-`ttrpg-create-image-gen`.
+Follow `ttrpg-create-image-gen` for explicit image requests. For a capability
+check or a request for prompt text, stop before generation.
 
-1. Turn the user's idea into a complete image prompt using the skill's recipe:
-   intended use, subject, setting, style/medium, composition, lighting/mood,
-   concrete details, and exclusions.
-2. Avoid real-person likenesses and copyrighted/branded characters. Offer an
-   original archetypal alternative if needed.
-3. If the request is underspecified but still actionable, choose sensible TTRPG
-   defaults instead of asking many questions. Use a dry-run when uncertain.
-4. Call the `generate_image` tool (from the `.agents/cli/image-gen`
-   extension) to create the PNG and adjacent Markdown asset note in
-   `vault/notes/images/`. Use `dryRun: true` first when uncertain.
-5. Report the image path, asset note path, and markdown embed.
-6. If the user wants it attached to an NPC/location/session/etc., then read/use
-   `ttrpg-vault-authoring` and adopt it into the relevant durable note with
-   body wikilinks.
+1. Check the current harness's tools and account mode. Prefer a native generator
+   included in the user's subscription unless the user chose another route.
+   In Codex, look for `image_gen.imagegen` and ChatGPT sign-in.
+2. Build the final prompt with subject, purpose, setting, composition, light,
+   style and concrete constraints. Respect the user's existing details.
+3. For native output, inspect the result and use `ttrpg-vault-navigation`.
+   Place the selected file and required Markdown note together under
+   `vault/notes/images/` using the skill's offline `--native-file` and
+   `--native-tool` instructions or its manual procedure.
+4. Pi's `generate_image` and `.agents/bin/generate-image` invoke the same
+   metered API when used for generation. Use that route only if requested
+   or approved. If native generation is unavailable, blocked or fails,
+   explain the limitation before offering a paid alternative.
+5. Verify the pair, report the route, prompt, paths and embed, and follow
+   `ttrpg-vault-authoring` for requested adoption. Leave frozen session
+   records alone.
 
 User input: $@

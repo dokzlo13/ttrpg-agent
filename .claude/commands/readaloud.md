@@ -22,11 +22,11 @@ text).
    the witch's hut at dusk"), use it. If not, ask one focused question — what
    is the scene, and what's the dramatic purpose?
 
-2. **Check the local library** for relevant material before writing:
-   - If the scene is from a known location, `.agents/bin/qmd search` the location's slug
-     in `vault/notes/locations/`. Reuse details (the inn's specific
-     fireplace, the river's colour) so the world stays consistent.
-   - If it's an NPC introduction, pull their bio from `vault/notes/npcs/`.
+2. **Check the local library.** Load `ttrpg-vault-navigation` and
+   `ttrpg-library-search` before using local sources. For a known location
+   or NPC, run `.agents/bin/qmd search "<name>" -c notes` and read relevant
+   results with `.agents/bin/qmd get <doc-id>`. Reuse concrete details
+   such as the inn's fireplace or the river's colour.
 
 3. **Write the passage.** 60–120 words for normal scenes, up to 200 for
    dramatic reveals. Three senses minimum. End on a hook.
@@ -36,7 +36,9 @@ text).
 
 5. **Save it** if it's reusable. Read/use `ttrpg-vault-authoring` first:
    - Reusable scene → usually `vault/notes/readalouds/<slug>.md`, unless the existing vault suggests a better folder.
-   - Session-specific → write it in the session prep doc the user is working on, or `vault/notes/sessions/` if creating one.
+   - Session-specific → use the existing prep note or a `type: prep` note
+     in `vault/notes/campaign/arcs/<arc>/`. Reserve `vault/notes/sessions/`
+     for records of played sessions via `ttrpg-session-chronicle`.
    - Throwaway / one-off → just paste it back to the user, no save.
 
    Default to saving reusable scene prompts unless the user explicitly says not to. Add wikilinks to related locations/NPCs and a `## Connections` section when saved.
